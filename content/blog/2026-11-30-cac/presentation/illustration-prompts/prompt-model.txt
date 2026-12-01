@@ -1,0 +1,16 @@
+Call your generate_image tool exactly once. Do NOT run any shell commands. Do NOT use run_command. Do not create or copy any other files. After generate_image returns, reply with only the absolute path of the image file it wrote.
+
+Pass these to generate_image as reference images:
+- Matt (person): /home/matt-fidler/src/cv/MattFidler.png
+
+Aspect ratio: 16:9
+
+Image prompt:
+style:
+    Flat vector editorial illustration with a muted, desaturated
+    color palette (sage green, mustard, terracotta, navy, cream).
+    Late-century modern aesthetic. Calm and approachable. Geometric
+    background shapes. No words, no letters, no numbers anywhere.
+
+Picture:
+    Draw [Matt] adjusting an oversized set of stacked translucent horizontal panes, like a tall shelf of glass layers. Soft beams of light shine down from above: the beams pass fully through the lower panes but grow fainter and fade out as they reach the higher panes. The stack of panes is oversized and the focus of the composition.

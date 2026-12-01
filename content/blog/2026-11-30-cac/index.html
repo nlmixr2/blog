@@ -637,9 +637,7 @@ with the covariance step in NONMEM.</p>
 </div>
 <div id="fitting-with-adaptive-gaussian-quadrature" class="section level3">
 <h3>Fitting with adaptive Gaussian quadrature</h3>
-<p><code>focei</code> (like NONMEM’s Laplacian method used in the paper) approximates
-each patient’s likelihood by integrating over <span class="math inline">\(\eta_i\)</span> with a single
-point. For categorical data with a large between-patient variability
+<p><code>focei</code> approximates each patient’s likelihood by integrating over <span class="math inline">\(\eta_i\)</span> with a single point. For categorical data with a large between-patient variability
 (<span class="math inline">\(\omega = 1.38\)</span> here), that approximation can be poor, so it is worth
 checking. Adaptive Gaussian quadrature (<code>agq</code>) integrates with more
 points. With only one <span class="math inline">\(\eta\)</span> per patient, using 5 points is still cheap:</p>
@@ -908,10 +906,7 @@ data.frame(parameter = free, truth = sprintf(&quot;%.3g&quot;, truth[free])) |&g
 </tr>
 </tbody>
 </table>
-<p>The <code>focei</code> and <code>agq</code> estimates are nearly identical. With 12
-observations per patient across 9 categories, the Laplacian
-approximation is already good here, and the extra quadrature points
-don’t change the answer.</p>
+<p>The <code>focei</code> and <code>agq</code> estimates are nearly identical. With 12 observations per patient across 9 categories, the <code>focei</code> approximation is already good here, and the extra quadrature points don’t change the answer.</p>
 <p>Some estimates are a few standard errors from the values used to
 simulate the data (for example <code>a_0.5</code>, <code>a_2.5</code>, <code>Vb</code> and <code>Emax</code>).
 Since both methods agree, this is not an approximation problem. It is

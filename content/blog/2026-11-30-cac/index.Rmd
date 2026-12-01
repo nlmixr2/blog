@@ -450,9 +450,7 @@ with the covariance step in NONMEM.
 
 ### Fitting with adaptive Gaussian quadrature
 
-`focei` (like NONMEM's Laplacian method used in the paper) approximates
-each patient's likelihood by integrating over $\eta_i$ with a single
-point.  For categorical data with a large between-patient variability
+`focei` approximates each patient's likelihood by integrating over $\eta_i$ with a single point.  For categorical data with a large between-patient variability
 ($\omega = 1.38$ here), that approximation can be poor, so it is worth
 checking.  Adaptive Gaussian quadrature (`agq`) integrates with more
 points.  With only one $\eta$ per patient, using 5 points is still cheap:
@@ -491,10 +489,7 @@ data.frame(parameter = free, truth = sprintf("%.3g", truth[free])) |>
   knitr::kable(row.names = FALSE)
 ```
 
-The `focei` and `agq` estimates are nearly identical.  With 12
-observations per patient across 9 categories, the Laplacian
-approximation is already good here, and the extra quadrature points
-don't change the answer.
+The `focei` and `agq` estimates are nearly identical.  With 12 observations per patient across 9 categories, the `focei` approximation is already good here, and the extra quadrature points don't change the answer.
 
 Some estimates are a few standard errors from the values used to
 simulate the data (for example `a_0.5`, `a_2.5`, `Vb` and `Emax`).
