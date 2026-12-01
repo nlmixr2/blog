@@ -1,0 +1,544 @@
+---
+title: nlmixr2 ordinal effect model
+subtitle: "Ocular itching after an allergen challenge, as a differential odds model"
+author: Matthew Fidler
+date: '2026-11-30'
+slug: []
+categories: [nlmixr2, rxode2]
+tags: []
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.width = 7.8, fig.height = 4.6,
+                      dpi = 110, out.width = "100%")
+library(rxode2)
+library(nlmixr2)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+theme_set(theme_bw())
+rxSetProgressBar(FALSE)
+```
+
+### Ordinal effect models
+
+Within the last few weeks, I have had a few questions about whether
+`nlmixr2` can do types of models other than the standard PK/PD
+models.  I will be trying more types of models so there are more
+examples of them.  In this case, I will be trying non-linear ordinal
+effect regression.
+
+Currently there aren't any examples of ordinal effect regression on
+the blog or in the vignettes, so I thought I would simulate and
+estimate an example.
+
+Rather than making up a model, I will use one that I published a few
+years ago: the ocular itching model (Fidler et al.,
+[*Projected 24-hour post-dose ocular itching scores post-treatment
+with olopatadine 0.7% versus
+0.2%*](https://pmc.ncbi.nlm.nih.gov/articles/PMC6061088/), J
+Pharmacokinet Pharmacodyn 2018;45(4):593--605).
+
+### The conjunctival allergen challenge
+
+In a conjunctival allergen challenge (CAC), an allergen the patient is
+sensitive to is put directly in the eye.  The patient then rates their
+itching at 3, 5 and 7 minutes after the challenge, from 0 (no itching)
+to 4 (incapacitating itch), in steps of 0.5.  That gives 9 possible
+scores.
+
+A typical CAC study has:
+
+- a **baseline** challenge with no treatment, to confirm the patient
+  reacts;
+
+- then challenges at different times **after an eye drop** of either
+  vehicle or drug.  In the olopatadine studies these were at 27
+  minutes (onset of action), 16 hours and 24 hours (duration of action).
+
+The itching score is not a continuous measurement.  A move from 0 to 0.5
+is not necessarily the same as a move from 3.5 to 4, so instead of
+modeling the mean score, we model the probability of each score.
+
+### Cumulative logits and differential odds
+
+An ordinal model describes the probability that the score is *at least*
+$s$, on the logit scale:
+
+$$
+\text{logit}\, P(Y_{ij} \ge s \mid \eta_i) = f_s + V_e(s) + D_e(s)
+$$
+
+- $f_s = \alpha_{0.5} + \alpha_1 + \dots + \alpha_s + \eta_i$ is the
+  baseline cumulative log-odds.  The $\alpha$s after the first are
+  negative, so higher scores are less likely.  The single random effect
+  $\eta_i$ shifts all the categories for a patient up or down, so some
+  patients itch more than others.
+- $V_e(s)$ is the vehicle effect.  The drop itself relieves itching (it
+  washes out the eye), and the relief wears off with time after the drop
+  $t$: $V_e = V_b + V_m t$.
+- $D_e(s)$ is the drug effect, an $E_{max}$ model on a theoretical
+  drug amount in the eye that is lost with a half-life $t_{1/2}$
+  (a kinetic-pharmacodynamic, or KPD, model):
+  $D_e = -E_{max} C(t) / (EC_{50} + C(t))$.
+
+If $V_e$ and $D_e$ shift every category by the same amount, this is a
+**proportional odds** model.  The paper uses a **differential odds**
+model instead, where the effect can be smaller for some categories.
+Each effect is multiplied by a running product of $\text{expit}()$
+terms:
+
+$$
+V_e(s) = (V_b + V_m t) \prod_{m \le s} \text{expit}(v_m)
+\qquad
+D_e(s) = -\frac{E_{max} C(t)}{EC_{50} + C(t)} \prod_{m \le s} \text{expit}(\delta_m)
+$$
+
+When $v_m$ or $\delta_m$ is large (say 10), $\text{expit}(10) \approx 1$
+and the effect carries through to that category unchanged.  At $-10$,
+$\text{expit}(-10) \approx 0$ and the effect stops there.  In the paper,
+any differential odds parameter that went past $\pm 10$ was fixed at
+$\pm 10$; I'll come back to that when we fit the model.
+
+### The model in `nlmixr2`
+
+Here is the model with the final estimates from Table 5 of the paper.
+I have left out the paper's baseline-severity covariates to keep the
+example readable.
+
+```{r model}
+olo.cac <- function() {
+  ini({
+    # Baseline cumulative log-odds
+    a_0.5 <- 8.79
+    a_1   <- -1.47
+    a_1.5 <- -1.03
+    a_2   <- -0.85
+    a_2.5 <- -1.88
+    a_3   <- -2.88
+    a_3.5 <- -3.02
+    a_4   <- -2.14
+
+    # Vehicle differential log-odds
+    v_1   <- fix(10)
+    v_1.5 <- fix(10)
+    v_2   <- fix(10)
+    v_2.5 <- 2.38
+    v_3   <- 1.07
+    v_3.5 <- fix(10)
+    v_4   <- fix(10)
+
+    # Drug differential log-odds
+    d_1   <- fix(10)
+    d_1.5 <- fix(10)
+    d_2   <- 3.64
+    d_2.5 <- 1.56
+    d_3   <- fix(10)
+    d_3.5 <- fix(-10)
+    d_4   <- fix(10)
+
+    # Vehicle effect
+    Vb <- -4.98
+    Vm <- 0.06
+
+    # Olopatadine KPD model
+    lthalf <- log(18.46)
+    lEC50  <- log(0.03)
+    Emax   <- 3.40
+
+    eta ~ 1.38^2
+  })
+  model({
+    # Baseline cumulative log-odds.  The eta is added to the first
+    # category so it applies to every category (and keeps
+    # mu-referencing)
+    asum_0.5 <- a_0.5 + eta
+    asum_1   <- a_1   + asum_0.5
+    asum_1.5 <- a_1.5 + asum_1
+    asum_2   <- a_2   + asum_1.5
+    asum_2.5 <- a_2.5 + asum_2
+    asum_3   <- a_3   + asum_2.5
+    asum_3.5 <- a_3.5 + asum_3
+    asum_4   <- a_4   + asum_3.5
+
+    # Differential odds multipliers (running products of expit())
+    vs_1   <- expit(v_1)
+    vs_1.5 <- expit(v_1.5) * vs_1
+    vs_2   <- expit(v_2)   * vs_1.5
+    vs_2.5 <- expit(v_2.5) * vs_2
+    vs_3   <- expit(v_3)   * vs_2.5
+    vs_3.5 <- expit(v_3.5) * vs_3
+    vs_4   <- expit(v_4)   * vs_3.5
+
+    ds_1   <- expit(d_1)
+    ds_1.5 <- expit(d_1.5) * ds_1
+    ds_2   <- expit(d_2)   * ds_1.5
+    ds_2.5 <- expit(d_2.5) * ds_2
+    ds_3   <- expit(d_3)   * ds_2.5
+    ds_3.5 <- expit(d_3.5) * ds_3
+    ds_4   <- expit(d_4)   * ds_3.5
+
+    # Drug amount in the eye (the dose is the concentration in %)
+    kel  <- log(2) / exp(lthalf)
+    EC50 <- exp(lEC50)
+    d/dt(eye) <- -kel * eye
+    De <- -Emax * eye / (EC50 + eye)
+
+    # Vehicle effect; Vi is 1 after a drop and 0 at baseline, and
+    # tdrop is the time since the drop (h)
+    Ve <- Vi * (Vb + Vm * tdrop)
+
+    fs_0.5 <- asum_0.5 + Ve          + De
+    fs_1   <- asum_1   + Ve * vs_1   + De * ds_1
+    fs_1.5 <- asum_1.5 + Ve * vs_1.5 + De * ds_1.5
+    fs_2   <- asum_2   + Ve * vs_2   + De * ds_2
+    fs_2.5 <- asum_2.5 + Ve * vs_2.5 + De * ds_2.5
+    fs_3   <- asum_3   + Ve * vs_3   + De * ds_3
+    fs_3.5 <- asum_3.5 + Ve * vs_3.5 + De * ds_3.5
+    fs_4   <- asum_4   + Ve * vs_4   + De * ds_4
+
+    # P(itch >= s)
+    ps_0.5 <- expit(fs_0.5)
+    ps_1   <- expit(fs_1)
+    ps_1.5 <- expit(fs_1.5)
+    ps_2   <- expit(fs_2)
+    ps_2.5 <- expit(fs_2.5)
+    ps_3   <- expit(fs_3)
+    ps_3.5 <- expit(fs_3.5)
+    ps_4   <- expit(fs_4)
+
+    # P(itch == s)
+    p_0   <- 1      - ps_0.5
+    p_0.5 <- ps_0.5 - ps_1
+    p_1   <- ps_1   - ps_1.5
+    p_1.5 <- ps_1.5 - ps_2
+    p_2   <- ps_2   - ps_2.5
+    p_2.5 <- ps_2.5 - ps_3
+    p_3   <- ps_3   - ps_3.5
+    p_3.5 <- ps_3.5 - ps_4
+
+    itch ~ c(p_0, p_0.5, p_1, p_1.5, p_2, p_2.5, p_3, p_3.5)
+  })
+}
+```
+
+The last line is where the model becomes ordinal.  `itch ~ c(...)`
+lists the probabilities of the first 8 categories; the probability of
+the last category is whatever is left (`1 - p_0 - ... - p_3.5`).  The
+observations are the category numbers 1 to 9, so a score of $s$ is
+recorded as $2s + 1$.
+
+Each category's probability is the difference between two cumulative
+probabilities, so it stays between 0 and 1 as long as the cumulative
+logits decrease with $s$.
+
+### What the model predicts
+
+Before simulating a study, it helps to look at the typical patient
+($\eta = 0$) after each eye drop:
+
+```{r typical}
+arms <- data.frame(arm  = factor(c("Vehicle", "0.1%", "0.2%", "0.7%"),
+                                 levels = c("Vehicle", "0.1%", "0.2%", "0.7%")),
+                   conc = c(0, 0.1, 0.2, 0.7))
+
+tgrid <- seq(0.25, 24, by = 0.25)
+ev <- do.call(rbind, lapply(seq_len(nrow(arms)), function(i) {
+  rbind(data.frame(id = i, time = 0, amt = arms$conc[i], evid = 1,
+                   cmt = "eye", Vi = 1, tdrop = 0),
+        data.frame(id = i, time = tgrid, amt = 0, evid = 0,
+                   cmt = "itch", Vi = 1, tdrop = tgrid))
+}))
+
+typ <- rxSolve(olo.cac |> zeroRe(), ev, returnType = "data.frame") |>
+  mutate(arm = arms$arm[id])
+
+scores <- seq(0, 4, by = 0.5)
+pcols  <- paste0("p_", scores[-9])
+typ$p_4 <- 1 - rowSums(typ[, pcols])
+typ$mean <- as.numeric(as.matrix(typ[, c(pcols, "p_4")]) %*% scores)
+
+ggplot(typ, aes(time, mean, color = arm)) +
+  geom_line(linewidth = 1) +
+  labs(x = "Time after the drop (h)", y = "Expected itching score",
+       color = NULL,
+       title = "Typical patient: itching relief wears off over 24 hours")
+```
+
+Without treatment, the typical patient's expected score is about 2.9.
+The vehicle drop alone brings that down, and olopatadine brings it down
+further, with more relief at higher concentrations and a slow return
+toward the vehicle curve over 24 hours.
+
+The expected score hides how the probabilities move.  At the 24-hour
+challenge:
+
+```{r typical-probs}
+typ |>
+  filter(time == 24) |>
+  select(arm, all_of(pcols), p_4) |>
+  pivot_longer(-arm, names_to = "score", values_to = "p") |>
+  mutate(score = factor(as.numeric(sub("p_", "", score)))) |>
+  ggplot(aes(arm, p, fill = score)) +
+  geom_col() +
+  scale_fill_viridis_d(direction = -1) +
+  labs(x = NULL, y = "Probability", fill = "Itching\nscore",
+       title = "Probability of each itching score, 24 hours after the drop")
+```
+
+### Simulating a study
+
+Now I'll simulate a study similar to the ones in the paper: 100 patients
+in each of 4 arms (vehicle, 0.1%, 0.2% and 0.7% olopatadine).  Each
+patient has a baseline challenge with no drop, then three visits two
+weeks apart with a drop followed by a challenge at 24 hours, 16 hours
+or 27 minutes.  Itching is scored 3, 5 and 7 minutes after each
+challenge.
+
+The time since the drop is put in the data as `tdrop`, which is how
+this is often done in CAC datasets.  It is 0 at the baseline visit,
+where `Vi = 0` turns off the vehicle effect anyway.
+
+```{r design}
+visits <- data.frame(visit = factor(c("Baseline", "24 h", "16 h", "27 min"),
+                                    levels = c("Baseline", "27 min", "16 h", "24 h")),
+                     dose  = c(NA, 7, 21, 35) * 24,  # drop time (h)
+                     cac   = c(NA, 24, 16, 27 / 60)) # challenge after drop (h)
+min3 <- c(3, 5, 7) / 60
+nper <- 100
+
+onePatient <- function(id, conc) {
+  obs <- do.call(rbind, lapply(seq_len(nrow(visits)), function(i) {
+    if (i == 1) {
+      data.frame(id = id, time = min3, amt = 0, evid = 0, cmt = "itch",
+                 Vi = 0, tdrop = 0, visit = visits$visit[i])
+    } else {
+      data.frame(id = id, time = visits$dose[i] + visits$cac[i] + min3,
+                 amt = 0, evid = 0, cmt = "itch", Vi = 1,
+                 tdrop = visits$cac[i] + min3, visit = visits$visit[i])
+    }
+  }))
+  drops <- data.frame(id = id, time = visits$dose[-1], amt = conc,
+                      evid = 1, cmt = "eye", Vi = 1, tdrop = 0,
+                      visit = visits$visit[-1])
+  rbind(drops, obs) |> arrange(time, desc(evid))
+}
+
+design <- do.call(rbind, lapply(seq_len(nrow(arms) * nper), function(id) {
+  a <- (id - 1) %/% nper + 1
+  onePatient(id, arms$conc[a]) |> mutate(arm = arms$arm[a])
+}))
+
+set.seed(2018)
+sim <- rxSolve(olo.cac, design, keep = c("arm", "visit", "tdrop"),
+               addDosing = TRUE, returnType = "data.frame")
+
+dat <- sim |>
+  mutate(dv = ifelse(evid == 0, sim, NA)) |>
+  select(id, time, evid, amt, cmt, dv, Vi, tdrop, arm, visit)
+
+dat |>
+  filter(evid == 0) |>
+  mutate(score = (dv - 1) / 2) |>
+  group_by(arm, visit) |>
+  summarize(mean = round(mean(score), 2), .groups = "drop") |>
+  pivot_wider(names_from = visit, values_from = mean) |>
+  knitr::kable()
+```
+
+This looks like a CAC study: everyone itches at baseline, the vehicle
+gives some relief, and olopatadine gives more, especially at the onset
+challenge.
+
+### Fitting with `focei`
+
+Fitting an ordinal model is the same as fitting any other model.  The
+`:=` operator from `nlmixr2save` saves the fit, so it only has to run
+once:
+
+```{r fit-focei, results = "hide"}
+fitF := nlmixr2(olo.cac, dat, "focei",
+                control = foceiControl(print = 0),
+                table = tableControl(npde = FALSE))
+```
+
+```{r fit-focei-print}
+fitF
+```
+
+```{r over-ten}
+ini0  <- fitF$ui$iniDf
+cand  <- ini0$name[grepl("^[vd]_", ini0$name) & !ini0$fix]
+over  <- cand[abs(fitF$theta[cand]) > 10]
+fitF$theta[cand]
+```
+
+### Applying the paper's $\pm 10$ rule
+
+Look at the free differential odds parameters above.  `r paste0("\x60", over, "\x60", collapse = " and ")`
+went past 10.  At that point $\text{expit}()$ is essentially 1, so the
+data can't tell these values apart and they wander off.  This is
+exactly what happened in the paper, and the solution there was to fix
+any differential odds parameter beyond $\pm 10$ at $\pm 10$:
+
+```{r fix-ten}
+fixTen <- paste0(over, " = fix(", sign(fitF$theta[over]) * 10, ")",
+                 collapse = ", ")
+olo.cac2 <- eval(str2lang(paste0("ini(olo.cac, ", fixTen, ")")))
+```
+
+```{r fit-focei2, results = "hide"}
+fitF2 := nlmixr2(olo.cac2, dat, "focei",
+                 control = foceiControl(print = 0),
+                 table = tableControl(npde = FALSE))
+```
+
+```{r fit-focei2-print}
+fitF2
+```
+
+### Fitting with adaptive Gaussian quadrature
+
+`focei` (like NONMEM's Laplacian method used in the paper) approximates
+each patient's likelihood by integrating over $\eta_i$ with a single
+point.  For ordinal and other categorical data with a large
+between-patient variability ($\omega = 1.38$ here), that approximation
+is known to bias the estimates.  Adaptive Gaussian quadrature (`agq`)
+uses more points.  With only one $\eta$ per patient, 5 points is still
+cheap:
+
+```{r fit-agq, results = "hide"}
+fitA := nlmixr2(olo.cac2, dat, "agq",
+                control = agqControl(nAGQ = 5, print = 0),
+                table = tableControl(npde = FALSE))
+```
+
+```{r fit-agq-print}
+fitA
+```
+
+### Comparing the estimates to the truth
+
+```{r compare}
+truth <- olo.cac()$theta
+iniF  <- fitF2$ui$iniDf
+free  <- iniF$name[!is.na(iniF$ntheta) & !iniF$fix]
+
+est <- function(fit, method) {
+  data.frame(parameter = free,
+             est = sprintf("%.3g (%.0f%%)", fit$theta[free],
+                           fit$parFixedDf[free, "%RSE"])) |>
+    setNames(c("parameter", method))
+}
+
+data.frame(parameter = free, truth = sprintf("%.3g", truth[free])) |>
+  left_join(est(fitF2, "FOCEi"), by = "parameter") |>
+  left_join(est(fitA, "AGQ (5 points)"), by = "parameter") |>
+  rbind(data.frame(parameter = "omega (SD)", truth = "1.38",
+                   FOCEi = sprintf("%.3g", sqrt(fitF2$omega[1, 1])),
+                   `AGQ (5 points)` = sprintf("%.3g", sqrt(fitA$omega[1, 1])),
+                   check.names = FALSE)) |>
+  knitr::kable(row.names = FALSE)
+```
+
+### Checking the fit
+
+In the paper (Figure 2), the model was checked by comparing the
+observed frequency of each itching score with the model predictions, in
+each treatment arm and at each challenge.  There are two kinds of
+prediction:
+
+- **Individual predictions** include the between-patient variability:
+  the predicted probabilities are averaged over many simulated patients,
+  each with their own $\eta_i$.
+- **Population predictions** are for the typical patient ($\eta = 0$).
+
+Because the model gives the probability of every score directly, there
+is no need to draw random scores; averaging `p_0` ... `p_4` over 10,000
+simulated patients per arm gives smooth predicted frequencies.  The final
+estimates are in `fitA$finalUi`:
+
+```{r obs-pred, fig.height = 8}
+nsim <- 10000
+simDesign <- do.call(rbind, lapply(seq_len(nrow(arms)), function(a) {
+  onePatient(a, arms$conc[a]) |> mutate(arm = arms$arm[a])
+}))
+simDesign <- do.call(rbind, lapply(seq_len(nsim), function(r) {
+  simDesign |> mutate(id = id + (r - 1) * nrow(arms))
+}))
+
+predFreq <- function(ui, type) {
+  rxSolve(ui, simDesign, keep = c("arm", "visit"),
+          returnType = "data.frame") |>
+    mutate(p_4 = 1 - rowSums(across(all_of(pcols)))) |>
+    group_by(arm, visit) |>
+    summarize(across(all_of(c(pcols, "p_4")), mean), .groups = "drop") |>
+    pivot_longer(starts_with("p_"), names_to = "score", values_to = "freq") |>
+    mutate(score = as.numeric(sub("p_", "", score)), type = type)
+}
+
+set.seed(42)
+pred <- rbind(predFreq(fitA$finalUi, "Individual predicted"),
+              predFreq(fitA$finalUi |> zeroRe(), "Population predicted"))
+
+obsFreq <- dat |>
+  filter(evid == 0) |>
+  mutate(score = (dv - 1) / 2) |>
+  count(arm, visit, score) |>
+  complete(arm, visit, score = scores, fill = list(n = 0)) |>
+  group_by(arm, visit) |>
+  mutate(freq = n / sum(n)) |>
+  ungroup()
+
+# mean (SD) of the scores in each panel
+meanSd <- function(d) {
+  d |>
+    group_by(arm, visit) |>
+    summarize(m = sum(score * freq),
+              s = sqrt(sum(score^2 * freq) - sum(score * freq)^2),
+              .groups = "drop")
+}
+lab <- meanSd(obsFreq) |>
+  left_join(meanSd(filter(pred, type == "Individual predicted")),
+            by = c("arm", "visit"), suffix = c(".obs", ".ipred")) |>
+  mutate(label = sprintf("Obs %.2f (%.2f)\nPred %.2f (%.2f)",
+                         m.obs, s.obs, m.ipred, s.ipred))
+
+ggplot(obsFreq, aes(score, freq)) +
+  geom_col(fill = "gray75", width = 0.4) +
+  geom_line(data = pred, aes(color = type, linetype = type)) +
+  geom_point(data = pred, aes(color = type), size = 1) +
+  geom_text(data = lab, aes(x = 4.2, y = Inf, label = label),
+            hjust = 1, vjust = 1.2, size = 2.6, lineheight = 0.9) +
+  facet_grid(arm ~ visit) +
+  scale_x_continuous(breaks = 0:4) +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.4))) +
+  scale_color_manual(values = c("Individual predicted" = "#1b6ca8",
+                                "Population predicted" = "#d1495b")) +
+  labs(x = "Itching score", y = "Frequency", color = NULL, linetype = NULL,
+       title = "Observed (bars) vs predicted itching score frequencies") +
+  theme(legend.position = "bottom")
+```
+
+The individual predictions follow the observed frequencies, and the
+observed and predicted means and SDs agree, in every arm and at every
+challenge.  The population predictions are close too, but they are a
+little more peaked: they describe the typical patient, not the average
+patient.  With a between-patient SD of
+`r round(sqrt(fitA$omega[1, 1]), 2)` on the log-odds scale, real
+patients spread out more across the scores, which is why the paper
+included the between-patient variability when predicting the clinical
+outcome.
+
+### Summary
+
+- Ordinal endpoints like itching scores are written in `nlmixr2` with
+  `y ~ c(p1, p2, ...)`, listing all but the last category's
+  probability.
+- A differential odds model is just more model code: running products
+  of `expit()` terms let an effect fade out for some categories.
+- Parameters that run off to $\pm \infty$ on the logit scale can be
+  fixed, the same way the paper did.
+- For categorical data with large variability, `agq` is an easy way to
+  check how much the Laplacian approximation is biasing the estimates.
