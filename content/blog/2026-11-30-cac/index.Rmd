@@ -398,15 +398,22 @@ fitF2 := nlmixr2(olo.cac2, dat, "focei",
 fitF2
 ```
 
+Fixing these parameters costs almost nothing in the fit: the objective
+function goes from `r sprintf("%.3f", fitF$objf)` to
+`r sprintf("%.3f", fitF2$objf)`.  It also helps the covariance step,
+which `r if (fitF$covMethod == "failed") "failed" else "succeeded"` in
+the first fit and `r if (fitF2$covMethod == "failed") "failed" else "succeeded"`
+after the parameters were fixed.  The paper ran into the same problem
+with the covariance step in NONMEM.
+
 ### Fitting with adaptive Gaussian quadrature
 
 `focei` (like NONMEM's Laplacian method used in the paper) approximates
 each patient's likelihood by integrating over $\eta_i$ with a single
-point.  For ordinal and other categorical data with a large
-between-patient variability ($\omega = 1.38$ here), that approximation
-is known to bias the estimates.  Adaptive Gaussian quadrature (`agq`)
-uses more points.  With only one $\eta$ per patient, 5 points is still
-cheap:
+point.  For categorical data with a large between-patient variability
+($\omega = 1.38$ here), that approximation can be poor, so it is worth
+checking.  Adaptive Gaussian quadrature (`agq`) integrates with more
+points.  With only one $\eta$ per patient, 5 points is still cheap:
 
 ```{r fit-agq, results = "hide"}
 fitA := nlmixr2(olo.cac2, dat, "agq",
@@ -441,6 +448,34 @@ data.frame(parameter = free, truth = sprintf("%.3g", truth[free])) |>
                    check.names = FALSE)) |>
   knitr::kable(row.names = FALSE)
 ```
+
+The `focei` and `agq` estimates are nearly identical.  With 12
+observations per patient across 9 categories, the Laplacian
+approximation is already good here, and the extra quadrature points
+don't change the answer.
+
+Some estimates are a few standard errors from the values used to
+simulate the data (for example `a_0.5`, `a_2.5`, `Vb` and `Emax`).
+Since both methods agree, this is not an approximation problem.  One
+way to check is to evaluate the objective function at the true values,
+without estimating anything (`maxOuterIterations = 0`):
+
+```{r fit-truth, results = "hide"}
+fitT := nlmixr2(olo.cac, dat, "focei",
+                control = foceiControl(print = 0, maxOuterIterations = 0,
+                                       covMethod = ""),
+                table = tableControl(npde = FALSE))
+```
+
+The objective function at the true values is
+`r sprintf("%.1f", fitT$objf)`, compared to
+`r sprintf("%.1f", fitF2$objf)` for the `focei` fit, even though the
+fit has `v_2.5` and `d_2` fixed away from their true values.  So the estimates really do describe
+this simulated study better than the truth does.  Several of these
+parameters trade off against each other (the baseline, vehicle and drug
+effects all shift the same cumulative logits), so a single study of 400
+patients can land some distance from the truth along that ridge.  A
+different seed would land somewhere else.
 
 ### Checking the fit
 
@@ -541,4 +576,8 @@ outcome.
 - Parameters that run off to $\pm \infty$ on the logit scale can be
   fixed, the same way the paper did.
 - For categorical data with large variability, `agq` is an easy way to
-  check how much the Laplacian approximation is biasing the estimates.
+  check the Laplacian approximation; here it gave the same answer as
+  `focei`.
+- Comparing the predicted and observed frequency of each score, with
+  and without the between-patient variability, is a natural diagnostic
+  for an ordinal model.

@@ -1,0 +1,828 @@
+---
+title: nlmixr2 ordinal effect model
+subtitle: "Ocular itching after an allergen challenge, as a differential odds model"
+author: Matthew Fidler
+date: '2026-11-30'
+slug: []
+categories: [nlmixr2, rxode2]
+tags: []
+---
+
+
+
+<div id="ordinal-effect-models" class="section level3">
+<h3>Ordinal effect models</h3>
+<p>Within the last few weeks, I have had a few questions about whether
+<code>nlmixr2</code> can do types of models other than the standard PK/PD
+models. I will be trying more types of models so there are more
+examples of them. In this case, I will be trying non-linear ordinal
+effect regression.</p>
+<p>Currently there aren’t any examples of ordinal effect regression on
+the blog or in the vignettes, so I thought I would simulate and
+estimate an example.</p>
+<p>Rather than making up a model, I will use one that I published a few
+years ago: the ocular itching model (Fidler et al.,
+<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6061088/"><em>Projected 24-hour post-dose ocular itching scores post-treatment
+with olopatadine 0.7% versus
+0.2%</em></a>, J
+Pharmacokinet Pharmacodyn 2018;45(4):593–605).</p>
+</div>
+<div id="the-conjunctival-allergen-challenge" class="section level3">
+<h3>The conjunctival allergen challenge</h3>
+<p>In a conjunctival allergen challenge (CAC), an allergen the patient is
+sensitive to is put directly in the eye. The patient then rates their
+itching at 3, 5 and 7 minutes after the challenge, from 0 (no itching)
+to 4 (incapacitating itch), in steps of 0.5. That gives 9 possible
+scores.</p>
+<p>A typical CAC study has:</p>
+<ul>
+<li><p>a <strong>baseline</strong> challenge with no treatment, to confirm the patient
+reacts;</p></li>
+<li><p>then challenges at different times <strong>after an eye drop</strong> of either
+vehicle or drug. In the olopatadine studies these were at 27
+minutes (onset of action), 16 hours and 24 hours (duration of action).</p></li>
+</ul>
+<p>The itching score is not a continuous measurement. A move from 0 to 0.5
+is not necessarily the same as a move from 3.5 to 4, so instead of
+modeling the mean score, we model the probability of each score.</p>
+</div>
+<div id="cumulative-logits-and-differential-odds" class="section level3">
+<h3>Cumulative logits and differential odds</h3>
+<p>An ordinal model describes the probability that the score is <em>at least</em>
+<span class="math inline">\(s\)</span>, on the logit scale:</p>
+<p><span class="math display">\[
+\text{logit}\, P(Y_{ij} \ge s \mid \eta_i) = f_s + V_e(s) + D_e(s)
+\]</span></p>
+<ul>
+<li><span class="math inline">\(f_s = \alpha_{0.5} + \alpha_1 + \dots + \alpha_s + \eta_i\)</span> is the
+baseline cumulative log-odds. The <span class="math inline">\(\alpha\)</span>s after the first are
+negative, so higher scores are less likely. The single random effect
+<span class="math inline">\(\eta_i\)</span> shifts all the categories for a patient up or down, so some
+patients itch more than others.</li>
+<li><span class="math inline">\(V_e(s)\)</span> is the vehicle effect. The drop itself relieves itching (it
+washes out the eye), and the relief wears off with time after the drop
+<span class="math inline">\(t\)</span>: <span class="math inline">\(V_e = V_b + V_m t\)</span>.</li>
+<li><span class="math inline">\(D_e(s)\)</span> is the drug effect, an <span class="math inline">\(E_{max}\)</span> model on a theoretical
+drug amount in the eye that is lost with a half-life <span class="math inline">\(t_{1/2}\)</span>
+(a kinetic-pharmacodynamic, or KPD, model):
+<span class="math inline">\(D_e = -E_{max} C(t) / (EC_{50} + C(t))\)</span>.</li>
+</ul>
+<p>If <span class="math inline">\(V_e\)</span> and <span class="math inline">\(D_e\)</span> shift every category by the same amount, this is a
+<strong>proportional odds</strong> model. The paper uses a <strong>differential odds</strong>
+model instead, where the effect can be smaller for some categories.
+Each effect is multiplied by a running product of <span class="math inline">\(\text{expit}()\)</span>
+terms:</p>
+<p><span class="math display">\[
+V_e(s) = (V_b + V_m t) \prod_{m \le s} \text{expit}(v_m)
+\qquad
+D_e(s) = -\frac{E_{max} C(t)}{EC_{50} + C(t)} \prod_{m \le s} \text{expit}(\delta_m)
+\]</span></p>
+<p>When <span class="math inline">\(v_m\)</span> or <span class="math inline">\(\delta_m\)</span> is large (say 10), <span class="math inline">\(\text{expit}(10) \approx 1\)</span>
+and the effect carries through to that category unchanged. At <span class="math inline">\(-10\)</span>,
+<span class="math inline">\(\text{expit}(-10) \approx 0\)</span> and the effect stops there. In the paper,
+any differential odds parameter that went past <span class="math inline">\(\pm 10\)</span> was fixed at
+<span class="math inline">\(\pm 10\)</span>; I’ll come back to that when we fit the model.</p>
+</div>
+<div id="the-model-in-nlmixr2" class="section level3">
+<h3>The model in <code>nlmixr2</code></h3>
+<p>Here is the model with the final estimates from Table 5 of the paper.
+I have left out the paper’s baseline-severity covariates to keep the
+example readable.</p>
+<pre class="r"><code>olo.cac &lt;- function() {
+  ini({
+    # Baseline cumulative log-odds
+    a_0.5 &lt;- 8.79
+    a_1   &lt;- -1.47
+    a_1.5 &lt;- -1.03
+    a_2   &lt;- -0.85
+    a_2.5 &lt;- -1.88
+    a_3   &lt;- -2.88
+    a_3.5 &lt;- -3.02
+    a_4   &lt;- -2.14
+
+    # Vehicle differential log-odds
+    v_1   &lt;- fix(10)
+    v_1.5 &lt;- fix(10)
+    v_2   &lt;- fix(10)
+    v_2.5 &lt;- 2.38
+    v_3   &lt;- 1.07
+    v_3.5 &lt;- fix(10)
+    v_4   &lt;- fix(10)
+
+    # Drug differential log-odds
+    d_1   &lt;- fix(10)
+    d_1.5 &lt;- fix(10)
+    d_2   &lt;- 3.64
+    d_2.5 &lt;- 1.56
+    d_3   &lt;- fix(10)
+    d_3.5 &lt;- fix(-10)
+    d_4   &lt;- fix(10)
+
+    # Vehicle effect
+    Vb &lt;- -4.98
+    Vm &lt;- 0.06
+
+    # Olopatadine KPD model
+    lthalf &lt;- log(18.46)
+    lEC50  &lt;- log(0.03)
+    Emax   &lt;- 3.40
+
+    eta ~ 1.38^2
+  })
+  model({
+    # Baseline cumulative log-odds.  The eta is added to the first
+    # category so it applies to every category (and keeps
+    # mu-referencing)
+    asum_0.5 &lt;- a_0.5 + eta
+    asum_1   &lt;- a_1   + asum_0.5
+    asum_1.5 &lt;- a_1.5 + asum_1
+    asum_2   &lt;- a_2   + asum_1.5
+    asum_2.5 &lt;- a_2.5 + asum_2
+    asum_3   &lt;- a_3   + asum_2.5
+    asum_3.5 &lt;- a_3.5 + asum_3
+    asum_4   &lt;- a_4   + asum_3.5
+
+    # Differential odds multipliers (running products of expit())
+    vs_1   &lt;- expit(v_1)
+    vs_1.5 &lt;- expit(v_1.5) * vs_1
+    vs_2   &lt;- expit(v_2)   * vs_1.5
+    vs_2.5 &lt;- expit(v_2.5) * vs_2
+    vs_3   &lt;- expit(v_3)   * vs_2.5
+    vs_3.5 &lt;- expit(v_3.5) * vs_3
+    vs_4   &lt;- expit(v_4)   * vs_3.5
+
+    ds_1   &lt;- expit(d_1)
+    ds_1.5 &lt;- expit(d_1.5) * ds_1
+    ds_2   &lt;- expit(d_2)   * ds_1.5
+    ds_2.5 &lt;- expit(d_2.5) * ds_2
+    ds_3   &lt;- expit(d_3)   * ds_2.5
+    ds_3.5 &lt;- expit(d_3.5) * ds_3
+    ds_4   &lt;- expit(d_4)   * ds_3.5
+
+    # Drug amount in the eye (the dose is the concentration in %)
+    kel  &lt;- log(2) / exp(lthalf)
+    EC50 &lt;- exp(lEC50)
+    d/dt(eye) &lt;- -kel * eye
+    De &lt;- -Emax * eye / (EC50 + eye)
+
+    # Vehicle effect; Vi is 1 after a drop and 0 at baseline, and
+    # tdrop is the time since the drop (h)
+    Ve &lt;- Vi * (Vb + Vm * tdrop)
+
+    fs_0.5 &lt;- asum_0.5 + Ve          + De
+    fs_1   &lt;- asum_1   + Ve * vs_1   + De * ds_1
+    fs_1.5 &lt;- asum_1.5 + Ve * vs_1.5 + De * ds_1.5
+    fs_2   &lt;- asum_2   + Ve * vs_2   + De * ds_2
+    fs_2.5 &lt;- asum_2.5 + Ve * vs_2.5 + De * ds_2.5
+    fs_3   &lt;- asum_3   + Ve * vs_3   + De * ds_3
+    fs_3.5 &lt;- asum_3.5 + Ve * vs_3.5 + De * ds_3.5
+    fs_4   &lt;- asum_4   + Ve * vs_4   + De * ds_4
+
+    # P(itch &gt;= s)
+    ps_0.5 &lt;- expit(fs_0.5)
+    ps_1   &lt;- expit(fs_1)
+    ps_1.5 &lt;- expit(fs_1.5)
+    ps_2   &lt;- expit(fs_2)
+    ps_2.5 &lt;- expit(fs_2.5)
+    ps_3   &lt;- expit(fs_3)
+    ps_3.5 &lt;- expit(fs_3.5)
+    ps_4   &lt;- expit(fs_4)
+
+    # P(itch == s)
+    p_0   &lt;- 1      - ps_0.5
+    p_0.5 &lt;- ps_0.5 - ps_1
+    p_1   &lt;- ps_1   - ps_1.5
+    p_1.5 &lt;- ps_1.5 - ps_2
+    p_2   &lt;- ps_2   - ps_2.5
+    p_2.5 &lt;- ps_2.5 - ps_3
+    p_3   &lt;- ps_3   - ps_3.5
+    p_3.5 &lt;- ps_3.5 - ps_4
+
+    itch ~ c(p_0, p_0.5, p_1, p_1.5, p_2, p_2.5, p_3, p_3.5)
+  })
+}</code></pre>
+<p>The last line is where the model becomes ordinal. <code>itch ~ c(...)</code>
+lists the probabilities of the first 8 categories; the probability of
+the last category is whatever is left (<code>1 - p_0 - ... - p_3.5</code>). The
+observations are the category numbers 1 to 9, so a score of <span class="math inline">\(s\)</span> is
+recorded as <span class="math inline">\(2s + 1\)</span>.</p>
+<p>Each category’s probability is the difference between two cumulative
+probabilities, so it stays between 0 and 1 as long as the cumulative
+logits decrease with <span class="math inline">\(s\)</span>.</p>
+</div>
+<div id="what-the-model-predicts" class="section level3">
+<h3>What the model predicts</h3>
+<p>Before simulating a study, it helps to look at the typical patient
+(<span class="math inline">\(\eta = 0\)</span>) after each eye drop:</p>
+<pre class="r"><code>arms &lt;- data.frame(arm  = factor(c(&quot;Vehicle&quot;, &quot;0.1%&quot;, &quot;0.2%&quot;, &quot;0.7%&quot;),
+                                 levels = c(&quot;Vehicle&quot;, &quot;0.1%&quot;, &quot;0.2%&quot;, &quot;0.7%&quot;)),
+                   conc = c(0, 0.1, 0.2, 0.7))
+
+tgrid &lt;- seq(0.25, 24, by = 0.25)
+ev &lt;- do.call(rbind, lapply(seq_len(nrow(arms)), function(i) {
+  rbind(data.frame(id = i, time = 0, amt = arms$conc[i], evid = 1,
+                   cmt = &quot;eye&quot;, Vi = 1, tdrop = 0),
+        data.frame(id = i, time = tgrid, amt = 0, evid = 0,
+                   cmt = &quot;itch&quot;, Vi = 1, tdrop = tgrid))
+}))
+
+typ &lt;- rxSolve(olo.cac |&gt; zeroRe(), ev, returnType = &quot;data.frame&quot;) |&gt;
+  mutate(arm = arms$arm[id])
+
+scores &lt;- seq(0, 4, by = 0.5)
+pcols  &lt;- paste0(&quot;p_&quot;, scores[-9])
+typ$p_4 &lt;- 1 - rowSums(typ[, pcols])
+typ$mean &lt;- as.numeric(as.matrix(typ[, c(pcols, &quot;p_4&quot;)]) %*% scores)
+
+ggplot(typ, aes(time, mean, color = arm)) +
+  geom_line(linewidth = 1) +
+  labs(x = &quot;Time after the drop (h)&quot;, y = &quot;Expected itching score&quot;,
+       color = NULL,
+       title = &quot;Typical patient: itching relief wears off over 24 hours&quot;)</code></pre>
+<p><img src="{{< blogdown/postref >}}index_files/figure-html/typical-1.png" alt="" width="100%" /></p>
+<p>Without treatment, the typical patient’s expected score is about 2.9.
+The vehicle drop alone brings that down, and olopatadine brings it down
+further, with more relief at higher concentrations and a slow return
+toward the vehicle curve over 24 hours.</p>
+<p>The expected score hides how the probabilities move. At the 24-hour
+challenge:</p>
+<pre class="r"><code>typ |&gt;
+  filter(time == 24) |&gt;
+  select(arm, all_of(pcols), p_4) |&gt;
+  pivot_longer(-arm, names_to = &quot;score&quot;, values_to = &quot;p&quot;) |&gt;
+  mutate(score = factor(as.numeric(sub(&quot;p_&quot;, &quot;&quot;, score)))) |&gt;
+  ggplot(aes(arm, p, fill = score)) +
+  geom_col() +
+  scale_fill_viridis_d(direction = -1) +
+  labs(x = NULL, y = &quot;Probability&quot;, fill = &quot;Itching\nscore&quot;,
+       title = &quot;Probability of each itching score, 24 hours after the drop&quot;)</code></pre>
+<p><img src="{{< blogdown/postref >}}index_files/figure-html/typical-probs-1.png" alt="" width="100%" /></p>
+</div>
+<div id="simulating-a-study" class="section level3">
+<h3>Simulating a study</h3>
+<p>Now I’ll simulate a study similar to the ones in the paper: 100 patients
+in each of 4 arms (vehicle, 0.1%, 0.2% and 0.7% olopatadine). Each
+patient has a baseline challenge with no drop, then three visits two
+weeks apart with a drop followed by a challenge at 24 hours, 16 hours
+or 27 minutes. Itching is scored 3, 5 and 7 minutes after each
+challenge.</p>
+<p>The time since the drop is put in the data as <code>tdrop</code>, which is how
+this is often done in CAC datasets. It is 0 at the baseline visit,
+where <code>Vi = 0</code> turns off the vehicle effect anyway.</p>
+<pre class="r"><code>visits &lt;- data.frame(visit = factor(c(&quot;Baseline&quot;, &quot;24 h&quot;, &quot;16 h&quot;, &quot;27 min&quot;),
+                                    levels = c(&quot;Baseline&quot;, &quot;27 min&quot;, &quot;16 h&quot;, &quot;24 h&quot;)),
+                     dose  = c(NA, 7, 21, 35) * 24,  # drop time (h)
+                     cac   = c(NA, 24, 16, 27 / 60)) # challenge after drop (h)
+min3 &lt;- c(3, 5, 7) / 60
+nper &lt;- 100
+
+onePatient &lt;- function(id, conc) {
+  obs &lt;- do.call(rbind, lapply(seq_len(nrow(visits)), function(i) {
+    if (i == 1) {
+      data.frame(id = id, time = min3, amt = 0, evid = 0, cmt = &quot;itch&quot;,
+                 Vi = 0, tdrop = 0, visit = visits$visit[i])
+    } else {
+      data.frame(id = id, time = visits$dose[i] + visits$cac[i] + min3,
+                 amt = 0, evid = 0, cmt = &quot;itch&quot;, Vi = 1,
+                 tdrop = visits$cac[i] + min3, visit = visits$visit[i])
+    }
+  }))
+  drops &lt;- data.frame(id = id, time = visits$dose[-1], amt = conc,
+                      evid = 1, cmt = &quot;eye&quot;, Vi = 1, tdrop = 0,
+                      visit = visits$visit[-1])
+  rbind(drops, obs) |&gt; arrange(time, desc(evid))
+}
+
+design &lt;- do.call(rbind, lapply(seq_len(nrow(arms) * nper), function(id) {
+  a &lt;- (id - 1) %/% nper + 1
+  onePatient(id, arms$conc[a]) |&gt; mutate(arm = arms$arm[a])
+}))
+
+set.seed(2018)
+sim &lt;- rxSolve(olo.cac, design, keep = c(&quot;arm&quot;, &quot;visit&quot;, &quot;tdrop&quot;),
+               addDosing = TRUE, returnType = &quot;data.frame&quot;)
+
+dat &lt;- sim |&gt;
+  mutate(dv = ifelse(evid == 0, sim, NA)) |&gt;
+  select(id, time, evid, amt, cmt, dv, Vi, tdrop, arm, visit)
+
+dat |&gt;
+  filter(evid == 0) |&gt;
+  mutate(score = (dv - 1) / 2) |&gt;
+  group_by(arm, visit) |&gt;
+  summarize(mean = round(mean(score), 2), .groups = &quot;drop&quot;) |&gt;
+  pivot_wider(names_from = visit, values_from = mean) |&gt;
+  knitr::kable()</code></pre>
+<table>
+<thead>
+<tr class="header">
+<th align="left">arm</th>
+<th align="right">Baseline</th>
+<th align="right">27 min</th>
+<th align="right">16 h</th>
+<th align="right">24 h</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">Vehicle</td>
+<td align="right">2.84</td>
+<td align="right">1.69</td>
+<td align="right">2.04</td>
+<td align="right">2.16</td>
+</tr>
+<tr class="even">
+<td align="left">0.1%</td>
+<td align="right">2.91</td>
+<td align="right">0.87</td>
+<td align="right">1.44</td>
+<td align="right">1.66</td>
+</tr>
+<tr class="odd">
+<td align="left">0.2%</td>
+<td align="right">2.81</td>
+<td align="right">0.81</td>
+<td align="right">1.11</td>
+<td align="right">1.31</td>
+</tr>
+<tr class="even">
+<td align="left">0.7%</td>
+<td align="right">2.84</td>
+<td align="right">0.75</td>
+<td align="right">1.06</td>
+<td align="right">1.27</td>
+</tr>
+</tbody>
+</table>
+<p>This looks like a CAC study: everyone itches at baseline, the vehicle
+gives some relief, and olopatadine gives more, especially at the onset
+challenge.</p>
+</div>
+<div id="fitting-with-focei" class="section level3">
+<h3>Fitting with <code>focei</code></h3>
+<p>Fitting an ordinal model is the same as fitting any other model. The
+<code>:=</code> operator from <code>nlmixr2save</code> saves the fit, so it only has to run
+once:</p>
+<pre class="r"><code>fitF := nlmixr2(olo.cac, dat, &quot;focei&quot;,
+                control = foceiControl(print = 0),
+                table = tableControl(npde = FALSE))</code></pre>
+<pre class="r"><code>fitF</code></pre>
+<p><span class="math display">\[\begin{align*}
+{asum\_0.5} &amp; = {a\_0.5}+{eta} \\
+{asum\_1} &amp; = {a\_1}+{asum\_0.5} \\
+{asum\_1.5} &amp; = {a\_1.5}+{asum\_1} \\
+{asum\_2} &amp; = {a\_2}+{asum\_1.5} \\
+{asum\_2.5} &amp; = {a\_2.5}+{asum\_2} \\
+{asum\_3} &amp; = {a\_3}+{asum\_2.5} \\
+{asum\_3.5} &amp; = {a\_3.5}+{asum\_3} \\
+{asum\_4} &amp; = {a\_4}+{asum\_3.5} \\
+{vs\_1} &amp; = expit({v\_1}, {0}, {1}) \\
+{vs\_1.5} &amp; = expit({v\_1.5}, {0}, {1}) {\times} {vs\_1} \\
+{vs\_2} &amp; = expit({v\_2}, {0}, {1}) {\times} {vs\_1.5} \\
+{vs\_2.5} &amp; = expit({v\_2.5}, {0}, {1}) {\times} {vs\_2} \\
+{vs\_3} &amp; = expit({v\_3}, {0}, {1}) {\times} {vs\_2.5} \\
+{vs\_3.5} &amp; = expit({v\_3.5}, {0}, {1}) {\times} {vs\_3} \\
+{vs\_4} &amp; = expit({v\_4}, {0}, {1}) {\times} {vs\_3.5} \\
+{ds\_1} &amp; = expit({d\_1}, {0}, {1}) \\
+{ds\_1.5} &amp; = expit({d\_1.5}, {0}, {1}) {\times} {ds\_1} \\
+{ds\_2} &amp; = expit({d\_2}, {0}, {1}) {\times} {ds\_1.5} \\
+{ds\_2.5} &amp; = expit({d\_2.5}, {0}, {1}) {\times} {ds\_2} \\
+{ds\_3} &amp; = expit({d\_3}, {0}, {1}) {\times} {ds\_2.5} \\
+{ds\_3.5} &amp; = expit({d\_3.5}, {0}, {1}) {\times} {ds\_3} \\
+{ds\_4} &amp; = expit({d\_4}, {0}, {1}) {\times} {ds\_3.5} \\
+{kel} &amp; = \frac{\log\left({2}\right)}{\exp\left({lthalf}\right)} \\
+{EC50} &amp; = \exp\left({lEC50}\right) \\
+\frac{d \: eye}{dt} &amp; = -{kel} {\times} {eye} \\
+{De} &amp; = \frac{-{Emax} {\times} {eye}}{\left({EC50}+{eye}\right)} \\
+{Ve} &amp; = {Vi} {\times} \left({Vb}+{Vm} {\times} {tdrop}\right) \\
+{fs\_0.5} &amp; = {asum\_0.5}+{Ve}+{De} \\
+{fs\_1} &amp; = {asum\_1}+{Ve} {\times} {vs\_1}+{De} {\times} {ds\_1} \\
+{fs\_1.5} &amp; = {asum\_1.5}+{Ve} {\times} {vs\_1.5}+{De} {\times} {ds\_1.5} \\
+{fs\_2} &amp; = {asum\_2}+{Ve} {\times} {vs\_2}+{De} {\times} {ds\_2} \\
+{fs\_2.5} &amp; = {asum\_2.5}+{Ve} {\times} {vs\_2.5}+{De} {\times} {ds\_2.5} \\
+{fs\_3} &amp; = {asum\_3}+{Ve} {\times} {vs\_3}+{De} {\times} {ds\_3} \\
+{fs\_3.5} &amp; = {asum\_3.5}+{Ve} {\times} {vs\_3.5}+{De} {\times} {ds\_3.5} \\
+{fs\_4} &amp; = {asum\_4}+{Ve} {\times} {vs\_4}+{De} {\times} {ds\_4} \\
+{ps\_0.5} &amp; = expit({fs\_0.5}, {0}, {1}) \\
+{ps\_1} &amp; = expit({fs\_1}, {0}, {1}) \\
+{ps\_1.5} &amp; = expit({fs\_1.5}, {0}, {1}) \\
+{ps\_2} &amp; = expit({fs\_2}, {0}, {1}) \\
+{ps\_2.5} &amp; = expit({fs\_2.5}, {0}, {1}) \\
+{ps\_3} &amp; = expit({fs\_3}, {0}, {1}) \\
+{ps\_3.5} &amp; = expit({fs\_3.5}, {0}, {1}) \\
+{ps\_4} &amp; = expit({fs\_4}, {0}, {1}) \\
+{p\_0} &amp; = {1}-{ps\_0.5} \\
+{p\_0.5} &amp; = {ps\_0.5}-{ps\_1} \\
+{p\_1} &amp; = {ps\_1}-{ps\_1.5} \\
+{p\_1.5} &amp; = {ps\_1.5}-{ps\_2} \\
+{p\_2} &amp; = {ps\_2}-{ps\_2.5} \\
+{p\_2.5} &amp; = {ps\_2.5}-{ps\_3} \\
+{p\_3} &amp; = {ps\_3}-{ps\_3.5} \\
+{p\_3.5} &amp; = {ps\_3.5}-{ps\_4} \\
+{itch} &amp; \sim c({p\_0}, {p\_0.5}, {p\_1}, {p\_1.5}, {p\_2}, {p\_2.5}, {p\_3}, {p\_3.5})
+\end{align*}\]</span></p>
+<pre class="r"><code>ini0  &lt;- fitF$ui$iniDf
+cand  &lt;- ini0$name[grepl(&quot;^[vd]_&quot;, ini0$name) &amp; !ini0$fix]
+over  &lt;- cand[abs(fitF$theta[cand]) &gt; 10]
+fitF$theta[cand]</code></pre>
+<pre><code>##      v_2.5        v_3        d_2      d_2.5 
+##  16.782310   1.351887 101.647626   1.935758</code></pre>
+</div>
+<div id="applying-the-papers-pm-10-rule" class="section level3">
+<h3>Applying the paper’s <span class="math inline">\(\pm 10\)</span> rule</h3>
+<p>Look at the free differential odds parameters above. <code>v_2.5</code> and <code>d_2</code>
+went past 10. At that point <span class="math inline">\(\text{expit}()\)</span> is essentially 1, so the
+data can’t tell these values apart and they wander off. This is
+exactly what happened in the paper, and the solution there was to fix
+any differential odds parameter beyond <span class="math inline">\(\pm 10\)</span> at <span class="math inline">\(\pm 10\)</span>:</p>
+<pre class="r"><code>fixTen &lt;- paste0(over, &quot; = fix(&quot;, sign(fitF$theta[over]) * 10, &quot;)&quot;,
+                 collapse = &quot;, &quot;)
+olo.cac2 &lt;- eval(str2lang(paste0(&quot;ini(olo.cac, &quot;, fixTen, &quot;)&quot;)))</code></pre>
+<pre class="r"><code>fitF2 := nlmixr2(olo.cac2, dat, &quot;focei&quot;,
+                 control = foceiControl(print = 0),
+                 table = tableControl(npde = FALSE))</code></pre>
+<pre class="r"><code>fitF2</code></pre>
+<p><span class="math display">\[\begin{align*}
+{asum\_0.5} &amp; = {a\_0.5}+{eta} \\
+{asum\_1} &amp; = {a\_1}+{asum\_0.5} \\
+{asum\_1.5} &amp; = {a\_1.5}+{asum\_1} \\
+{asum\_2} &amp; = {a\_2}+{asum\_1.5} \\
+{asum\_2.5} &amp; = {a\_2.5}+{asum\_2} \\
+{asum\_3} &amp; = {a\_3}+{asum\_2.5} \\
+{asum\_3.5} &amp; = {a\_3.5}+{asum\_3} \\
+{asum\_4} &amp; = {a\_4}+{asum\_3.5} \\
+{vs\_1} &amp; = expit({v\_1}, {0}, {1}) \\
+{vs\_1.5} &amp; = expit({v\_1.5}, {0}, {1}) {\times} {vs\_1} \\
+{vs\_2} &amp; = expit({v\_2}, {0}, {1}) {\times} {vs\_1.5} \\
+{vs\_2.5} &amp; = expit({v\_2.5}, {0}, {1}) {\times} {vs\_2} \\
+{vs\_3} &amp; = expit({v\_3}, {0}, {1}) {\times} {vs\_2.5} \\
+{vs\_3.5} &amp; = expit({v\_3.5}, {0}, {1}) {\times} {vs\_3} \\
+{vs\_4} &amp; = expit({v\_4}, {0}, {1}) {\times} {vs\_3.5} \\
+{ds\_1} &amp; = expit({d\_1}, {0}, {1}) \\
+{ds\_1.5} &amp; = expit({d\_1.5}, {0}, {1}) {\times} {ds\_1} \\
+{ds\_2} &amp; = expit({d\_2}, {0}, {1}) {\times} {ds\_1.5} \\
+{ds\_2.5} &amp; = expit({d\_2.5}, {0}, {1}) {\times} {ds\_2} \\
+{ds\_3} &amp; = expit({d\_3}, {0}, {1}) {\times} {ds\_2.5} \\
+{ds\_3.5} &amp; = expit({d\_3.5}, {0}, {1}) {\times} {ds\_3} \\
+{ds\_4} &amp; = expit({d\_4}, {0}, {1}) {\times} {ds\_3.5} \\
+{kel} &amp; = \frac{\log\left({2}\right)}{\exp\left({lthalf}\right)} \\
+{EC50} &amp; = \exp\left({lEC50}\right) \\
+\frac{d \: eye}{dt} &amp; = -{kel} {\times} {eye} \\
+{De} &amp; = \frac{-{Emax} {\times} {eye}}{\left({EC50}+{eye}\right)} \\
+{Ve} &amp; = {Vi} {\times} \left({Vb}+{Vm} {\times} {tdrop}\right) \\
+{fs\_0.5} &amp; = {asum\_0.5}+{Ve}+{De} \\
+{fs\_1} &amp; = {asum\_1}+{Ve} {\times} {vs\_1}+{De} {\times} {ds\_1} \\
+{fs\_1.5} &amp; = {asum\_1.5}+{Ve} {\times} {vs\_1.5}+{De} {\times} {ds\_1.5} \\
+{fs\_2} &amp; = {asum\_2}+{Ve} {\times} {vs\_2}+{De} {\times} {ds\_2} \\
+{fs\_2.5} &amp; = {asum\_2.5}+{Ve} {\times} {vs\_2.5}+{De} {\times} {ds\_2.5} \\
+{fs\_3} &amp; = {asum\_3}+{Ve} {\times} {vs\_3}+{De} {\times} {ds\_3} \\
+{fs\_3.5} &amp; = {asum\_3.5}+{Ve} {\times} {vs\_3.5}+{De} {\times} {ds\_3.5} \\
+{fs\_4} &amp; = {asum\_4}+{Ve} {\times} {vs\_4}+{De} {\times} {ds\_4} \\
+{ps\_0.5} &amp; = expit({fs\_0.5}, {0}, {1}) \\
+{ps\_1} &amp; = expit({fs\_1}, {0}, {1}) \\
+{ps\_1.5} &amp; = expit({fs\_1.5}, {0}, {1}) \\
+{ps\_2} &amp; = expit({fs\_2}, {0}, {1}) \\
+{ps\_2.5} &amp; = expit({fs\_2.5}, {0}, {1}) \\
+{ps\_3} &amp; = expit({fs\_3}, {0}, {1}) \\
+{ps\_3.5} &amp; = expit({fs\_3.5}, {0}, {1}) \\
+{ps\_4} &amp; = expit({fs\_4}, {0}, {1}) \\
+{p\_0} &amp; = {1}-{ps\_0.5} \\
+{p\_0.5} &amp; = {ps\_0.5}-{ps\_1} \\
+{p\_1} &amp; = {ps\_1}-{ps\_1.5} \\
+{p\_1.5} &amp; = {ps\_1.5}-{ps\_2} \\
+{p\_2} &amp; = {ps\_2}-{ps\_2.5} \\
+{p\_2.5} &amp; = {ps\_2.5}-{ps\_3} \\
+{p\_3} &amp; = {ps\_3}-{ps\_3.5} \\
+{p\_3.5} &amp; = {ps\_3.5}-{ps\_4} \\
+{itch} &amp; \sim c({p\_0}, {p\_0.5}, {p\_1}, {p\_1.5}, {p\_2}, {p\_2.5}, {p\_3}, {p\_3.5})
+\end{align*}\]</span></p>
+<p>Fixing these parameters costs almost nothing in the fit: the objective
+function goes from 6144.131 to
+6144.134. It also helps the covariance step,
+which failed in
+the first fit and succeeded
+after the parameters were fixed. The paper ran into the same problem
+with the covariance step in NONMEM.</p>
+</div>
+<div id="fitting-with-adaptive-gaussian-quadrature" class="section level3">
+<h3>Fitting with adaptive Gaussian quadrature</h3>
+<p><code>focei</code> (like NONMEM’s Laplacian method used in the paper) approximates
+each patient’s likelihood by integrating over <span class="math inline">\(\eta_i\)</span> with a single
+point. For categorical data with a large between-patient variability
+(<span class="math inline">\(\omega = 1.38\)</span> here), that approximation can be poor, so it is worth
+checking. Adaptive Gaussian quadrature (<code>agq</code>) integrates with more
+points. With only one <span class="math inline">\(\eta\)</span> per patient, 5 points is still cheap:</p>
+<pre class="r"><code>fitA := nlmixr2(olo.cac2, dat, &quot;agq&quot;,
+                control = agqControl(nAGQ = 5, print = 0),
+                table = tableControl(npde = FALSE))</code></pre>
+<pre class="r"><code>fitA</code></pre>
+<p><span class="math display">\[\begin{align*}
+{asum\_0.5} &amp; = {a\_0.5}+{eta} \\
+{asum\_1} &amp; = {a\_1}+{asum\_0.5} \\
+{asum\_1.5} &amp; = {a\_1.5}+{asum\_1} \\
+{asum\_2} &amp; = {a\_2}+{asum\_1.5} \\
+{asum\_2.5} &amp; = {a\_2.5}+{asum\_2} \\
+{asum\_3} &amp; = {a\_3}+{asum\_2.5} \\
+{asum\_3.5} &amp; = {a\_3.5}+{asum\_3} \\
+{asum\_4} &amp; = {a\_4}+{asum\_3.5} \\
+{vs\_1} &amp; = expit({v\_1}, {0}, {1}) \\
+{vs\_1.5} &amp; = expit({v\_1.5}, {0}, {1}) {\times} {vs\_1} \\
+{vs\_2} &amp; = expit({v\_2}, {0}, {1}) {\times} {vs\_1.5} \\
+{vs\_2.5} &amp; = expit({v\_2.5}, {0}, {1}) {\times} {vs\_2} \\
+{vs\_3} &amp; = expit({v\_3}, {0}, {1}) {\times} {vs\_2.5} \\
+{vs\_3.5} &amp; = expit({v\_3.5}, {0}, {1}) {\times} {vs\_3} \\
+{vs\_4} &amp; = expit({v\_4}, {0}, {1}) {\times} {vs\_3.5} \\
+{ds\_1} &amp; = expit({d\_1}, {0}, {1}) \\
+{ds\_1.5} &amp; = expit({d\_1.5}, {0}, {1}) {\times} {ds\_1} \\
+{ds\_2} &amp; = expit({d\_2}, {0}, {1}) {\times} {ds\_1.5} \\
+{ds\_2.5} &amp; = expit({d\_2.5}, {0}, {1}) {\times} {ds\_2} \\
+{ds\_3} &amp; = expit({d\_3}, {0}, {1}) {\times} {ds\_2.5} \\
+{ds\_3.5} &amp; = expit({d\_3.5}, {0}, {1}) {\times} {ds\_3} \\
+{ds\_4} &amp; = expit({d\_4}, {0}, {1}) {\times} {ds\_3.5} \\
+{kel} &amp; = \frac{\log\left({2}\right)}{\exp\left({lthalf}\right)} \\
+{EC50} &amp; = \exp\left({lEC50}\right) \\
+\frac{d \: eye}{dt} &amp; = -{kel} {\times} {eye} \\
+{De} &amp; = \frac{-{Emax} {\times} {eye}}{\left({EC50}+{eye}\right)} \\
+{Ve} &amp; = {Vi} {\times} \left({Vb}+{Vm} {\times} {tdrop}\right) \\
+{fs\_0.5} &amp; = {asum\_0.5}+{Ve}+{De} \\
+{fs\_1} &amp; = {asum\_1}+{Ve} {\times} {vs\_1}+{De} {\times} {ds\_1} \\
+{fs\_1.5} &amp; = {asum\_1.5}+{Ve} {\times} {vs\_1.5}+{De} {\times} {ds\_1.5} \\
+{fs\_2} &amp; = {asum\_2}+{Ve} {\times} {vs\_2}+{De} {\times} {ds\_2} \\
+{fs\_2.5} &amp; = {asum\_2.5}+{Ve} {\times} {vs\_2.5}+{De} {\times} {ds\_2.5} \\
+{fs\_3} &amp; = {asum\_3}+{Ve} {\times} {vs\_3}+{De} {\times} {ds\_3} \\
+{fs\_3.5} &amp; = {asum\_3.5}+{Ve} {\times} {vs\_3.5}+{De} {\times} {ds\_3.5} \\
+{fs\_4} &amp; = {asum\_4}+{Ve} {\times} {vs\_4}+{De} {\times} {ds\_4} \\
+{ps\_0.5} &amp; = expit({fs\_0.5}, {0}, {1}) \\
+{ps\_1} &amp; = expit({fs\_1}, {0}, {1}) \\
+{ps\_1.5} &amp; = expit({fs\_1.5}, {0}, {1}) \\
+{ps\_2} &amp; = expit({fs\_2}, {0}, {1}) \\
+{ps\_2.5} &amp; = expit({fs\_2.5}, {0}, {1}) \\
+{ps\_3} &amp; = expit({fs\_3}, {0}, {1}) \\
+{ps\_3.5} &amp; = expit({fs\_3.5}, {0}, {1}) \\
+{ps\_4} &amp; = expit({fs\_4}, {0}, {1}) \\
+{p\_0} &amp; = {1}-{ps\_0.5} \\
+{p\_0.5} &amp; = {ps\_0.5}-{ps\_1} \\
+{p\_1} &amp; = {ps\_1}-{ps\_1.5} \\
+{p\_1.5} &amp; = {ps\_1.5}-{ps\_2} \\
+{p\_2} &amp; = {ps\_2}-{ps\_2.5} \\
+{p\_2.5} &amp; = {ps\_2.5}-{ps\_3} \\
+{p\_3} &amp; = {ps\_3}-{ps\_3.5} \\
+{p\_3.5} &amp; = {ps\_3.5}-{ps\_4} \\
+{itch} &amp; \sim c({p\_0}, {p\_0.5}, {p\_1}, {p\_1.5}, {p\_2}, {p\_2.5}, {p\_3}, {p\_3.5})
+\end{align*}\]</span></p>
+</div>
+<div id="comparing-the-estimates-to-the-truth" class="section level3">
+<h3>Comparing the estimates to the truth</h3>
+<pre class="r"><code>truth &lt;- olo.cac()$theta
+iniF  &lt;- fitF2$ui$iniDf
+free  &lt;- iniF$name[!is.na(iniF$ntheta) &amp; !iniF$fix]
+
+est &lt;- function(fit, method) {
+  data.frame(parameter = free,
+             est = sprintf(&quot;%.3g (%.0f%%)&quot;, fit$theta[free],
+                           fit$parFixedDf[free, &quot;%RSE&quot;])) |&gt;
+    setNames(c(&quot;parameter&quot;, method))
+}
+
+data.frame(parameter = free, truth = sprintf(&quot;%.3g&quot;, truth[free])) |&gt;
+  left_join(est(fitF2, &quot;FOCEi&quot;), by = &quot;parameter&quot;) |&gt;
+  left_join(est(fitA, &quot;AGQ (5 points)&quot;), by = &quot;parameter&quot;) |&gt;
+  rbind(data.frame(parameter = &quot;omega (SD)&quot;, truth = &quot;1.38&quot;,
+                   FOCEi = sprintf(&quot;%.3g&quot;, sqrt(fitF2$omega[1, 1])),
+                   `AGQ (5 points)` = sprintf(&quot;%.3g&quot;, sqrt(fitA$omega[1, 1])),
+                   check.names = FALSE)) |&gt;
+  knitr::kable(row.names = FALSE)</code></pre>
+<table>
+<thead>
+<tr class="header">
+<th align="left">parameter</th>
+<th align="left">truth</th>
+<th align="left">FOCEi</th>
+<th align="left">AGQ (5 points)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">a_0.5</td>
+<td align="left">8.79</td>
+<td align="left">7.92 (2%)</td>
+<td align="left">7.92 (2%)</td>
+</tr>
+<tr class="even">
+<td align="left">a_1</td>
+<td align="left">-1.47</td>
+<td align="left">-1.48 (4%)</td>
+<td align="left">-1.48 (4%)</td>
+</tr>
+<tr class="odd">
+<td align="left">a_1.5</td>
+<td align="left">-1.03</td>
+<td align="left">-1.04 (4%)</td>
+<td align="left">-1.04 (4%)</td>
+</tr>
+<tr class="even">
+<td align="left">a_2</td>
+<td align="left">-0.85</td>
+<td align="left">-0.825 (4%)</td>
+<td align="left">-0.825 (4%)</td>
+</tr>
+<tr class="odd">
+<td align="left">a_2.5</td>
+<td align="left">-1.88</td>
+<td align="left">-1.36 (6%)</td>
+<td align="left">-1.36 (6%)</td>
+</tr>
+<tr class="even">
+<td align="left">a_3</td>
+<td align="left">-2.88</td>
+<td align="left">-2.56 (4%)</td>
+<td align="left">-2.56 (4%)</td>
+</tr>
+<tr class="odd">
+<td align="left">a_3.5</td>
+<td align="left">-3.02</td>
+<td align="left">-2.9 (4%)</td>
+<td align="left">-2.9 (4%)</td>
+</tr>
+<tr class="even">
+<td align="left">a_4</td>
+<td align="left">-2.14</td>
+<td align="left">-2.06 (8%)</td>
+<td align="left">-2.07 (8%)</td>
+</tr>
+<tr class="odd">
+<td align="left">v_3</td>
+<td align="left">1.07</td>
+<td align="left">1.36 (15%)</td>
+<td align="left">1.36 (15%)</td>
+</tr>
+<tr class="even">
+<td align="left">d_2.5</td>
+<td align="left">1.56</td>
+<td align="left">1.94 (16%)</td>
+<td align="left">1.94 (16%)</td>
+</tr>
+<tr class="odd">
+<td align="left">Vb</td>
+<td align="left">-4.98</td>
+<td align="left">-4.26 (4%)</td>
+<td align="left">-4.26 (4%)</td>
+</tr>
+<tr class="even">
+<td align="left">Vm</td>
+<td align="left">0.06</td>
+<td align="left">0.0576 (8%)</td>
+<td align="left">0.0575 (8%)</td>
+</tr>
+<tr class="odd">
+<td align="left">lthalf</td>
+<td align="left">2.92</td>
+<td align="left">2.88 (12%)</td>
+<td align="left">2.88 (12%)</td>
+</tr>
+<tr class="even">
+<td align="left">lEC50</td>
+<td align="left">-3.51</td>
+<td align="left">-3.61 (11%)</td>
+<td align="left">-3.62 (10%)</td>
+</tr>
+<tr class="odd">
+<td align="left">Emax</td>
+<td align="left">3.4</td>
+<td align="left">3.08 (5%)</td>
+<td align="left">3.08 (5%)</td>
+</tr>
+<tr class="even">
+<td align="left">omega (SD)</td>
+<td align="left">1.38</td>
+<td align="left">1.36</td>
+<td align="left">1.36</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>focei</code> and <code>agq</code> estimates are nearly identical. With 12
+observations per patient across 9 categories, the Laplacian
+approximation is already good here, and the extra quadrature points
+don’t change the answer.</p>
+<p>Some estimates are a few standard errors from the values used to
+simulate the data (for example <code>a_0.5</code>, <code>a_2.5</code>, <code>Vb</code> and <code>Emax</code>).
+Since both methods agree, this is not an approximation problem. One
+way to check is to evaluate the objective function at the true values,
+without estimating anything (<code>maxOuterIterations = 0</code>):</p>
+<pre class="r"><code>fitT := nlmixr2(olo.cac, dat, &quot;focei&quot;,
+                control = foceiControl(print = 0, maxOuterIterations = 0,
+                                       covMethod = &quot;&quot;),
+                table = tableControl(npde = FALSE))</code></pre>
+<p>The objective function at the true values is
+6211.4, compared to
+6144.1 for the <code>focei</code> fit, even though the
+fit has <code>v_2.5</code> and <code>d_2</code> fixed away from their true values. So the estimates really do describe
+this simulated study better than the truth does. Several of these
+parameters trade off against each other (the baseline, vehicle and drug
+effects all shift the same cumulative logits), so a single study of 400
+patients can land some distance from the truth along that ridge. A
+different seed would land somewhere else.</p>
+</div>
+<div id="checking-the-fit" class="section level3">
+<h3>Checking the fit</h3>
+<p>In the paper (Figure 2), the model was checked by comparing the
+observed frequency of each itching score with the model predictions, in
+each treatment arm and at each challenge. There are two kinds of
+prediction:</p>
+<ul>
+<li><strong>Individual predictions</strong> include the between-patient variability:
+the predicted probabilities are averaged over many simulated patients,
+each with their own <span class="math inline">\(\eta_i\)</span>.</li>
+<li><strong>Population predictions</strong> are for the typical patient (<span class="math inline">\(\eta = 0\)</span>).</li>
+</ul>
+<p>Because the model gives the probability of every score directly, there
+is no need to draw random scores; averaging <code>p_0</code> … <code>p_4</code> over 10,000
+simulated patients per arm gives smooth predicted frequencies. The final
+estimates are in <code>fitA$finalUi</code>:</p>
+<pre class="r"><code>nsim &lt;- 10000
+simDesign &lt;- do.call(rbind, lapply(seq_len(nrow(arms)), function(a) {
+  onePatient(a, arms$conc[a]) |&gt; mutate(arm = arms$arm[a])
+}))
+simDesign &lt;- do.call(rbind, lapply(seq_len(nsim), function(r) {
+  simDesign |&gt; mutate(id = id + (r - 1) * nrow(arms))
+}))
+
+predFreq &lt;- function(ui, type) {
+  rxSolve(ui, simDesign, keep = c(&quot;arm&quot;, &quot;visit&quot;),
+          returnType = &quot;data.frame&quot;) |&gt;
+    mutate(p_4 = 1 - rowSums(across(all_of(pcols)))) |&gt;
+    group_by(arm, visit) |&gt;
+    summarize(across(all_of(c(pcols, &quot;p_4&quot;)), mean), .groups = &quot;drop&quot;) |&gt;
+    pivot_longer(starts_with(&quot;p_&quot;), names_to = &quot;score&quot;, values_to = &quot;freq&quot;) |&gt;
+    mutate(score = as.numeric(sub(&quot;p_&quot;, &quot;&quot;, score)), type = type)
+}
+
+set.seed(42)
+pred &lt;- rbind(predFreq(fitA$finalUi, &quot;Individual predicted&quot;),
+              predFreq(fitA$finalUi |&gt; zeroRe(), &quot;Population predicted&quot;))</code></pre>
+<pre class="r"><code>obsFreq &lt;- dat |&gt;
+  filter(evid == 0) |&gt;
+  mutate(score = (dv - 1) / 2) |&gt;
+  count(arm, visit, score) |&gt;
+  complete(arm, visit, score = scores, fill = list(n = 0)) |&gt;
+  group_by(arm, visit) |&gt;
+  mutate(freq = n / sum(n)) |&gt;
+  ungroup()
+
+# mean (SD) of the scores in each panel
+meanSd &lt;- function(d) {
+  d |&gt;
+    group_by(arm, visit) |&gt;
+    summarize(m = sum(score * freq),
+              s = sqrt(sum(score^2 * freq) - sum(score * freq)^2),
+              .groups = &quot;drop&quot;)
+}
+lab &lt;- meanSd(obsFreq) |&gt;
+  left_join(meanSd(filter(pred, type == &quot;Individual predicted&quot;)),
+            by = c(&quot;arm&quot;, &quot;visit&quot;), suffix = c(&quot;.obs&quot;, &quot;.ipred&quot;)) |&gt;
+  mutate(label = sprintf(&quot;Obs %.2f (%.2f)\nPred %.2f (%.2f)&quot;,
+                         m.obs, s.obs, m.ipred, s.ipred))
+
+ggplot(obsFreq, aes(score, freq)) +
+  geom_col(fill = &quot;gray75&quot;, width = 0.4) +
+  geom_line(data = pred, aes(color = type, linetype = type)) +
+  geom_point(data = pred, aes(color = type), size = 1) +
+  geom_text(data = lab, aes(x = 4.2, y = Inf, label = label),
+            hjust = 1, vjust = 1.2, size = 2.6, lineheight = 0.9) +
+  facet_grid(arm ~ visit) +
+  scale_x_continuous(breaks = 0:4) +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.4))) +
+  scale_color_manual(values = c(&quot;Individual predicted&quot; = &quot;#1b6ca8&quot;,
+                                &quot;Population predicted&quot; = &quot;#d1495b&quot;)) +
+  labs(x = &quot;Itching score&quot;, y = &quot;Frequency&quot;, color = NULL, linetype = NULL,
+       title = &quot;Observed (bars) vs predicted itching score frequencies&quot;) +
+  theme(legend.position = &quot;bottom&quot;)</code></pre>
+<p><img src="{{< blogdown/postref >}}index_files/figure-html/obs-pred-1.png" alt="" width="100%" /></p>
+<p>The individual predictions follow the observed frequencies, and the
+observed and predicted means and SDs agree, in every arm and at every
+challenge. The population predictions are close too, but they are a
+little more peaked: they describe the typical patient, not the average
+patient. With a between-patient SD of
+1.36 on the log-odds scale, real
+patients spread out more across the scores, which is why the paper
+included the between-patient variability when predicting the clinical
+outcome.</p>
+</div>
+<div id="summary" class="section level3">
+<h3>Summary</h3>
+<ul>
+<li>Ordinal endpoints like itching scores are written in <code>nlmixr2</code> with
+<code>y ~ c(p1, p2, ...)</code>, listing all but the last category’s
+probability.</li>
+<li>A differential odds model is just more model code: running products
+of <code>expit()</code> terms let an effect fade out for some categories.</li>
+<li>Parameters that run off to <span class="math inline">\(\pm \infty\)</span> on the logit scale can be
+fixed, the same way the paper did.</li>
+<li>For categorical data with large variability, <code>agq</code> is an easy way to
+check the Laplacian approximation; here it gave the same answer as
+<code>focei</code>.</li>
+<li>Comparing the predicted and observed frequency of each score, with
+and without the between-patient variability, is a natural diagnostic
+for an ordinal model.</li>
+</ul>
+</div>
