@@ -17,6 +17,7 @@ library(nlmixr2)
 library(dplyr)
 library(tidyr)
 library(ggplot2)
+library(vpc)
 theme_set(theme_bw())
 rxSetProgressBar(FALSE)
 ```
@@ -71,7 +72,7 @@ $$
 $$
 
 - $f_s = \alpha_{0.5} + \alpha_1 + \dots + \alpha_s + \eta_i$ is the
-  baseline cumulative log-odds.  The $\alpha$s after the first are
+  baseline cumulative log-odds for patient $i$.  The $\alpha$s after the first are
   negative, so higher scores are less likely.  The single random effect
   $\eta_i$ shifts all the categories for a patient up or down, so some
   patients itch more than others.
@@ -259,14 +260,25 @@ pcols  <- paste0("p_", scores[-9])
 typ$p_4 <- 1 - rowSums(typ[, pcols])
 typ$mean <- as.numeric(as.matrix(typ[, c(pcols, "p_4")]) %*% scores)
 
+# untreated (Vi = 0) typical patient, for reference
+base <- rxSolve(olo.cac |> zeroRe(),
+                data.frame(id = 1, time = 1, amt = 0, evid = 0, cmt = "itch",
+                           Vi = 0, tdrop = 0),
+                returnType = "data.frame")
+baseMean <- sum(c(unlist(base[, pcols]), 1 - sum(base[, pcols])) * scores)
+
 ggplot(typ, aes(time, mean, color = arm)) +
+  geom_hline(yintercept = baseMean, linetype = "dashed", color = "gray40") +
+  annotate("text", x = 24, y = baseMean, label = "No drop (baseline)",
+           hjust = 1, vjust = -0.5, size = 3, color = "gray40") +
   geom_line(linewidth = 1) +
   labs(x = "Time after the drop (h)", y = "Expected itching score",
        color = NULL,
        title = "Typical patient: itching relief wears off over 24 hours")
 ```
 
-Without treatment, the typical patient's expected score is about 2.9.
+Without treatment (the dashed line), the typical patient's expected
+score is `r sprintf("%.2f", baseMean)`.
 The vehicle drop alone brings that down, and olopatadine brings it down
 further, with more relief at higher concentrations and a slow return
 toward the vehicle curve over 24 hours.
@@ -351,6 +363,33 @@ This looks like a CAC study: everyone itches at baseline, the vehicle
 gives some relief, and olopatadine gives more, especially at the onset
 challenge.
 
+It also helps to look at how often each score was observed, against the
+olopatadine concentration, at each challenge:
+
+```{r explore, fig.height = 5.5}
+dat |>
+  filter(evid == 0, visit != "Baseline") |>
+  droplevels() |>
+  mutate(score = factor((dv - 1) / 2),
+         conc = arms$conc[match(arm, arms$arm)]) |>
+  count(visit, conc, score) |>
+  complete(visit, conc, score, fill = list(n = 0)) |>
+  group_by(visit, conc) |>
+  mutate(p = n / sum(n)) |>
+  ungroup() |>
+  ggplot(aes(conc, p, color = score)) +
+  geom_line() +
+  geom_point() +
+  facet_wrap(~visit) +
+  scale_color_viridis_d(direction = -1) +
+  labs(x = "Olopatadine concentration (%)", y = "Observed proportion",
+       color = "Itching\nscore",
+       title = "Observed itching score proportions by concentration")
+```
+
+Higher concentrations move patients toward the lower scores, most at
+the onset challenge and less by 24 hours.
+
 ### Fitting with `focei`
 
 Fitting an ordinal model is the same as fitting any other model.  The
@@ -364,7 +403,7 @@ fitF := nlmixr2(olo.cac, dat, "focei",
 ```
 
 ```{r fit-focei-print}
-fitF
+print(fitF)
 ```
 
 ```{r over-ten}
@@ -383,9 +422,12 @@ exactly what happened in the paper, and the solution there was to fix
 any differential odds parameter beyond $\pm 10$ at $\pm 10$:
 
 ```{r fix-ten}
-fixTen <- paste0(over, " = fix(", sign(fitF$theta[over]) * 10, ")",
-                 collapse = ", ")
-olo.cac2 <- eval(str2lang(paste0("ini(olo.cac, ", fixTen, ")")))
+olo.cac2 <- olo.cac
+if (length(over) > 0) {
+  fixTen <- paste0(over, " = fix(", sign(fitF$theta[over]) * 10, ")",
+                   collapse = ", ")
+  olo.cac2 <- eval(str2lang(paste0("ini(olo.cac, ", fixTen, ")")))
+}
 ```
 
 ```{r fit-focei2, results = "hide"}
@@ -395,7 +437,7 @@ fitF2 := nlmixr2(olo.cac2, dat, "focei",
 ```
 
 ```{r fit-focei2-print}
-fitF2
+print(fitF2)
 ```
 
 Fixing these parameters costs almost nothing in the fit: the objective
@@ -413,7 +455,7 @@ each patient's likelihood by integrating over $\eta_i$ with a single
 point.  For categorical data with a large between-patient variability
 ($\omega = 1.38$ here), that approximation can be poor, so it is worth
 checking.  Adaptive Gaussian quadrature (`agq`) integrates with more
-points.  With only one $\eta$ per patient, 5 points is still cheap:
+points.  With only one $\eta$ per patient, using 5 points is still cheap:
 
 ```{r fit-agq, results = "hide"}
 fitA := nlmixr2(olo.cac2, dat, "agq",
@@ -422,7 +464,7 @@ fitA := nlmixr2(olo.cac2, dat, "agq",
 ```
 
 ```{r fit-agq-print}
-fitA
+print(fitA)
 ```
 
 ### Comparing the estimates to the truth
@@ -456,26 +498,22 @@ don't change the answer.
 
 Some estimates are a few standard errors from the values used to
 simulate the data (for example `a_0.5`, `a_2.5`, `Vb` and `Emax`).
-Since both methods agree, this is not an approximation problem.  One
-way to check is to evaluate the objective function at the true values,
-without estimating anything (`maxOuterIterations = 0`):
+Since both methods agree, this is not an approximation problem.  It is
+an identifiability problem: the baseline, vehicle and drug effects all
+shift the same cumulative logits, so several parameters can trade off
+against each other with almost no change in the fit.  The estimated
+correlations show this:
 
-```{r fit-truth, results = "hide"}
-fitT := nlmixr2(olo.cac, dat, "focei",
-                control = foceiControl(print = 0, maxOuterIterations = 0,
-                                       covMethod = ""),
-                table = tableControl(npde = FALSE))
+```{r cor}
+pars <- c("a_0.5", "a_2.5", "Vb", "Emax", "v_3", "d_2.5")
+round(cov2cor(fitA$cov)[pars, pars], 2)
 ```
 
-The objective function at the true values is
-`r sprintf("%.1f", fitT$objf)`, compared to
-`r sprintf("%.1f", fitF2$objf)` for the `focei` fit, even though the
-fit has `v_2.5` and `d_2` fixed away from their true values.  So the estimates really do describe
-this simulated study better than the truth does.  Several of these
-parameters trade off against each other (the baseline, vehicle and drug
-effects all shift the same cumulative logits), so a single study of 400
-patients can land some distance from the truth along that ridge.  A
-different seed would land somewhere else.
+A single study of 400 patients can therefore land some distance from
+the true values along this ridge, while still predicting the itching
+scores well, as the next section shows.  This is the same reason the
+paper had to fix the differential odds parameters that wandered past
+$\pm 10$: the model has more flexibility than one study can pin down.
 
 ### Checking the fit
 
@@ -484,13 +522,18 @@ observed frequency of each itching score with the model predictions, in
 each treatment arm and at each challenge.  There are two kinds of
 prediction:
 
-- **Individual predictions** include the between-patient variability:
-  the predicted probabilities are averaged over many simulated patients,
-  each with their own $\eta_i$.
-- **Population predictions** are for the typical patient ($\eta = 0$).
+- **With between-patient variability**: the predicted probabilities
+  are averaged over many simulated patients, each with their own
+  $\eta_i$.  The paper calls these "individual predicted", but they
+  are really population-averaged (marginal) frequencies, not
+  individual predictions in the usual `IPRED` sense.
+
+- **Typical patient**: the probabilities for $\eta = 0$ (the paper's
+  "population predicted").
 
 Because the model gives the probability of every score directly, there
-is no need to draw random scores; averaging `p_0` ... `p_4` over 10,000
+is no need to draw random scores; averaging `p_0` ... `p_3.5` (and
+`p_4 = 1 - p_0 - ... - p_3.5`) over 10,000
 simulated patients per arm gives smooth predicted frequencies.  The final
 estimates are in `fitA$finalUi`:
 
@@ -514,8 +557,8 @@ predFreq <- function(ui, type) {
 }
 
 set.seed(42)
-pred <- rbind(predFreq(fitA$finalUi, "Individual predicted"),
-              predFreq(fitA$finalUi |> zeroRe(), "Population predicted"))
+pred <- rbind(predFreq(fitA$finalUi, "With variability"),
+              predFreq(fitA$finalUi |> zeroRe(), "Typical patient"))
 
 obsFreq <- dat |>
   filter(evid == 0) |>
@@ -535,7 +578,7 @@ meanSd <- function(d) {
               .groups = "drop")
 }
 lab <- meanSd(obsFreq) |>
-  left_join(meanSd(filter(pred, type == "Individual predicted")),
+  left_join(meanSd(filter(pred, type == "With variability")),
             by = c("arm", "visit"), suffix = c(".obs", ".ipred")) |>
   mutate(label = sprintf("Obs %.2f (%.2f)\nPred %.2f (%.2f)",
                          m.obs, s.obs, m.ipred, s.ipred))
@@ -549,35 +592,99 @@ ggplot(obsFreq, aes(score, freq)) +
   facet_grid(arm ~ visit) +
   scale_x_continuous(breaks = 0:4) +
   scale_y_continuous(expand = expansion(mult = c(0.02, 0.4))) +
-  scale_color_manual(values = c("Individual predicted" = "#1b6ca8",
-                                "Population predicted" = "#d1495b")) +
+  scale_color_manual(values = c("With variability" = "#1b6ca8",
+                                "Typical patient" = "#d1495b")) +
   labs(x = "Itching score", y = "Frequency", color = NULL, linetype = NULL,
        title = "Observed (bars) vs predicted itching score frequencies") +
   theme(legend.position = "bottom")
 ```
 
-The individual predictions follow the observed frequencies, and the
-observed and predicted means and SDs agree, in every arm and at every
-challenge.  The population predictions are close too, but they are a
-little more peaked: they describe the typical patient, not the average
-patient.  With a between-patient SD of
+The predictions with between-patient variability follow the observed
+frequencies, and the observed and predicted means and SDs agree, in
+every arm and at every challenge.  The typical-patient predictions are
+close too, but they are a little more peaked: they describe the typical
+patient, not the average patient.  With a between-patient SD of
 `r round(sqrt(fitA$omega[1, 1]), 2)` on the log-odds scale, real
 patients spread out more across the scores, which is why the paper
 included the between-patient variability when predicting the clinical
 outcome.
+
+### More goodness-of-fit plots
+
+The same comparison can be shown as stacked bars, which is how
+categorical fits are often presented.  The fitted bars are the
+predictions with between-patient variability from above:
+
+```{r stacked, fig.height = 6}
+stack <- rbind(
+  obsFreq |> select(arm, visit, score, freq) |> mutate(source = "Observed"),
+  pred |> filter(type == "With variability") |>
+    select(arm, visit, score, freq) |> mutate(source = "Fitted")
+) |>
+  mutate(source = factor(source, levels = c("Observed", "Fitted")),
+         score = factor(score))
+
+ggplot(stack, aes(arm, freq, fill = score)) +
+  geom_col() +
+  facet_grid(source ~ visit) +
+  scale_fill_viridis_d(direction = -1) +
+  labs(x = NULL, y = "Proportion", fill = "Itching\nscore",
+       title = "Observed and fitted itching score distributions") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+A categorical visual predictive check (VPC) asks whether the observed
+proportion of each score falls inside what the model predicts for a
+study of this size.  Here I simulate 200 copies of the study from the
+final estimates (each with new patients, so new $\eta_i$), and use
+`vpc_cat()` from the `vpc` package for the 24-hour challenge, the
+endpoint the paper focused on:
+
+```{r vpc-cat, fig.height = 7}
+nrep <- 200
+obs24 <- dat |>
+  filter(evid == 0, visit == "24 h") |>
+  transmute(id, conc = arms$conc[match(arm, arms$arm)], dv = (dv - 1) / 2)
+
+set.seed(8675)
+sim24 <- rxSolve(fitA$finalUi, dat |> select(-dv), nStud = nrep,
+                 returnType = "data.frame") |>
+  left_join(dat |> filter(evid == 0) |> distinct(id, time, arm, visit),
+            by = c("id", "time")) |>
+  filter(visit == "24 h") |>
+  transmute(rep = sim.id, id, conc = arms$conc[match(arm, arms$arm)],
+            dv = (sim - 1) / 2)
+
+vpc_cat(
+  obs = obs24, sim = sim24,
+  obs_cols = list(id = "id", idv = "conc", dv = "dv"),
+  sim_cols = list(id = "id", idv = "conc", dv = "dv", sim = "rep"),
+  bins = c(-0.05, 0.05, 0.15, 0.45, 0.75),  # one bin per concentration
+  smooth = FALSE,
+  xlab = "Olopatadine concentration (%)", ylab = "Proportion",
+  title = "Categorical VPC at the 24-hour challenge"
+)
+```
+
+Each panel is one itching score.  The solid line is the observed
+proportion, the dashed line is the median of the simulated studies, and
+the shaded boxes are the 90% prediction intervals.
 
 ### Summary
 
 - Ordinal endpoints like itching scores are written in `nlmixr2` with
   `y ~ c(p1, p2, ...)`, listing all but the last category's
   probability.
+
 - A differential odds model is just more model code: running products
   of `expit()` terms let an effect fade out for some categories.
 - Parameters that run off to $\pm \infty$ on the logit scale can be
   fixed, the same way the paper did.
+
 - For categorical data with large variability, `agq` is an easy way to
-  check the Laplacian approximation; here it gave the same answer as
+  check a more robust objective approximation; here it gave the same answer as
   `focei`.
+
 - Comparing the predicted and observed frequency of each score, with
   and without the between-patient variability, is a natural diagnostic
   for an ordinal model.

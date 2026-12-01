@@ -55,7 +55,7 @@ modeling the mean score, we model the probability of each score.</p>
 \]</span></p>
 <ul>
 <li><span class="math inline">\(f_s = \alpha_{0.5} + \alpha_1 + \dots + \alpha_s + \eta_i\)</span> is the
-baseline cumulative log-odds. The <span class="math inline">\(\alpha\)</span>s after the first are
+baseline cumulative log-odds for patient <span class="math inline">\(i\)</span>. The <span class="math inline">\(\alpha\)</span>s after the first are
 negative, so higher scores are less likely. The single random effect
 <span class="math inline">\(\eta_i\)</span> shifts all the categories for a patient up or down, so some
 patients itch more than others.</li>
@@ -234,13 +234,24 @@ pcols  &lt;- paste0(&quot;p_&quot;, scores[-9])
 typ$p_4 &lt;- 1 - rowSums(typ[, pcols])
 typ$mean &lt;- as.numeric(as.matrix(typ[, c(pcols, &quot;p_4&quot;)]) %*% scores)
 
+# untreated (Vi = 0) typical patient, for reference
+base &lt;- rxSolve(olo.cac |&gt; zeroRe(),
+                data.frame(id = 1, time = 1, amt = 0, evid = 0, cmt = &quot;itch&quot;,
+                           Vi = 0, tdrop = 0),
+                returnType = &quot;data.frame&quot;)
+baseMean &lt;- sum(c(unlist(base[, pcols]), 1 - sum(base[, pcols])) * scores)
+
 ggplot(typ, aes(time, mean, color = arm)) +
+  geom_hline(yintercept = baseMean, linetype = &quot;dashed&quot;, color = &quot;gray40&quot;) +
+  annotate(&quot;text&quot;, x = 24, y = baseMean, label = &quot;No drop (baseline)&quot;,
+           hjust = 1, vjust = -0.5, size = 3, color = &quot;gray40&quot;) +
   geom_line(linewidth = 1) +
   labs(x = &quot;Time after the drop (h)&quot;, y = &quot;Expected itching score&quot;,
        color = NULL,
        title = &quot;Typical patient: itching relief wears off over 24 hours&quot;)</code></pre>
 <p><img src="{{< blogdown/postref >}}index_files/figure-html/typical-1.png" alt="" width="100%" /></p>
-<p>Without treatment, the typical patient’s expected score is about 2.9.
+<p>Without treatment (the dashed line), the typical patient’s expected
+score is 2.86.
 The vehicle drop alone brings that down, and olopatadine brings it down
 further, with more relief at higher concentrations and a slow return
 toward the vehicle curve over 24 hours.</p>
@@ -357,6 +368,29 @@ dat |&gt;
 <p>This looks like a CAC study: everyone itches at baseline, the vehicle
 gives some relief, and olopatadine gives more, especially at the onset
 challenge.</p>
+<p>It also helps to look at how often each score was observed, against the
+olopatadine concentration, at each challenge:</p>
+<pre class="r"><code>dat |&gt;
+  filter(evid == 0, visit != &quot;Baseline&quot;) |&gt;
+  droplevels() |&gt;
+  mutate(score = factor((dv - 1) / 2),
+         conc = arms$conc[match(arm, arms$arm)]) |&gt;
+  count(visit, conc, score) |&gt;
+  complete(visit, conc, score, fill = list(n = 0)) |&gt;
+  group_by(visit, conc) |&gt;
+  mutate(p = n / sum(n)) |&gt;
+  ungroup() |&gt;
+  ggplot(aes(conc, p, color = score)) +
+  geom_line() +
+  geom_point() +
+  facet_wrap(~visit) +
+  scale_color_viridis_d(direction = -1) +
+  labs(x = &quot;Olopatadine concentration (%)&quot;, y = &quot;Observed proportion&quot;,
+       color = &quot;Itching\nscore&quot;,
+       title = &quot;Observed itching score proportions by concentration&quot;)</code></pre>
+<p><img src="{{< blogdown/postref >}}index_files/figure-html/explore-1.png" alt="" width="100%" /></p>
+<p>Higher concentrations move patients toward the lower scores, most at
+the onset challenge and less by 24 hours.</p>
 </div>
 <div id="fitting-with-focei" class="section level3">
 <h3>Fitting with <code>focei</code></h3>
@@ -366,61 +400,76 @@ once:</p>
 <pre class="r"><code>fitF := nlmixr2(olo.cac, dat, &quot;focei&quot;,
                 control = foceiControl(print = 0),
                 table = tableControl(npde = FALSE))</code></pre>
-<pre class="r"><code>fitF</code></pre>
-<p><span class="math display">\[\begin{align*}
-{asum\_0.5} &amp; = {a\_0.5}+{eta} \\
-{asum\_1} &amp; = {a\_1}+{asum\_0.5} \\
-{asum\_1.5} &amp; = {a\_1.5}+{asum\_1} \\
-{asum\_2} &amp; = {a\_2}+{asum\_1.5} \\
-{asum\_2.5} &amp; = {a\_2.5}+{asum\_2} \\
-{asum\_3} &amp; = {a\_3}+{asum\_2.5} \\
-{asum\_3.5} &amp; = {a\_3.5}+{asum\_3} \\
-{asum\_4} &amp; = {a\_4}+{asum\_3.5} \\
-{vs\_1} &amp; = expit({v\_1}, {0}, {1}) \\
-{vs\_1.5} &amp; = expit({v\_1.5}, {0}, {1}) {\times} {vs\_1} \\
-{vs\_2} &amp; = expit({v\_2}, {0}, {1}) {\times} {vs\_1.5} \\
-{vs\_2.5} &amp; = expit({v\_2.5}, {0}, {1}) {\times} {vs\_2} \\
-{vs\_3} &amp; = expit({v\_3}, {0}, {1}) {\times} {vs\_2.5} \\
-{vs\_3.5} &amp; = expit({v\_3.5}, {0}, {1}) {\times} {vs\_3} \\
-{vs\_4} &amp; = expit({v\_4}, {0}, {1}) {\times} {vs\_3.5} \\
-{ds\_1} &amp; = expit({d\_1}, {0}, {1}) \\
-{ds\_1.5} &amp; = expit({d\_1.5}, {0}, {1}) {\times} {ds\_1} \\
-{ds\_2} &amp; = expit({d\_2}, {0}, {1}) {\times} {ds\_1.5} \\
-{ds\_2.5} &amp; = expit({d\_2.5}, {0}, {1}) {\times} {ds\_2} \\
-{ds\_3} &amp; = expit({d\_3}, {0}, {1}) {\times} {ds\_2.5} \\
-{ds\_3.5} &amp; = expit({d\_3.5}, {0}, {1}) {\times} {ds\_3} \\
-{ds\_4} &amp; = expit({d\_4}, {0}, {1}) {\times} {ds\_3.5} \\
-{kel} &amp; = \frac{\log\left({2}\right)}{\exp\left({lthalf}\right)} \\
-{EC50} &amp; = \exp\left({lEC50}\right) \\
-\frac{d \: eye}{dt} &amp; = -{kel} {\times} {eye} \\
-{De} &amp; = \frac{-{Emax} {\times} {eye}}{\left({EC50}+{eye}\right)} \\
-{Ve} &amp; = {Vi} {\times} \left({Vb}+{Vm} {\times} {tdrop}\right) \\
-{fs\_0.5} &amp; = {asum\_0.5}+{Ve}+{De} \\
-{fs\_1} &amp; = {asum\_1}+{Ve} {\times} {vs\_1}+{De} {\times} {ds\_1} \\
-{fs\_1.5} &amp; = {asum\_1.5}+{Ve} {\times} {vs\_1.5}+{De} {\times} {ds\_1.5} \\
-{fs\_2} &amp; = {asum\_2}+{Ve} {\times} {vs\_2}+{De} {\times} {ds\_2} \\
-{fs\_2.5} &amp; = {asum\_2.5}+{Ve} {\times} {vs\_2.5}+{De} {\times} {ds\_2.5} \\
-{fs\_3} &amp; = {asum\_3}+{Ve} {\times} {vs\_3}+{De} {\times} {ds\_3} \\
-{fs\_3.5} &amp; = {asum\_3.5}+{Ve} {\times} {vs\_3.5}+{De} {\times} {ds\_3.5} \\
-{fs\_4} &amp; = {asum\_4}+{Ve} {\times} {vs\_4}+{De} {\times} {ds\_4} \\
-{ps\_0.5} &amp; = expit({fs\_0.5}, {0}, {1}) \\
-{ps\_1} &amp; = expit({fs\_1}, {0}, {1}) \\
-{ps\_1.5} &amp; = expit({fs\_1.5}, {0}, {1}) \\
-{ps\_2} &amp; = expit({fs\_2}, {0}, {1}) \\
-{ps\_2.5} &amp; = expit({fs\_2.5}, {0}, {1}) \\
-{ps\_3} &amp; = expit({fs\_3}, {0}, {1}) \\
-{ps\_3.5} &amp; = expit({fs\_3.5}, {0}, {1}) \\
-{ps\_4} &amp; = expit({fs\_4}, {0}, {1}) \\
-{p\_0} &amp; = {1}-{ps\_0.5} \\
-{p\_0.5} &amp; = {ps\_0.5}-{ps\_1} \\
-{p\_1} &amp; = {ps\_1}-{ps\_1.5} \\
-{p\_1.5} &amp; = {ps\_1.5}-{ps\_2} \\
-{p\_2} &amp; = {ps\_2}-{ps\_2.5} \\
-{p\_2.5} &amp; = {ps\_2.5}-{ps\_3} \\
-{p\_3} &amp; = {ps\_3}-{ps\_3.5} \\
-{p\_3.5} &amp; = {ps\_3.5}-{ps\_4} \\
-{itch} &amp; \sim c({p\_0}, {p\_0.5}, {p\_1}, {p\_1.5}, {p\_2}, {p\_2.5}, {p\_3}, {p\_3.5})
-\end{align*}\]</span></p>
+<pre class="r"><code>print(fitF)</code></pre>
+<pre><code>## ── nlmixr² log-likelihood FOCEi (outer: bobyqa) ──
+## 
+##            OBJF      AIC      BIC Log-likelihood
+## lFOCEi 6144.131 15001.94 15118.52       -7482.97
+## 
+## ── Time (sec $time): ──
+## 
+##            setup optimize covariance preprocess postprocess table compress
+## elapsed 4.974702 204.5707   171.4799      0.084       0.048 0.173    0.002
+##             other
+## elapsed 0.3176155
+## 
+## ── Population Parameters ($parFixed or $parFixedDf): ──
+## 
+##          Est.    SE  %RSE Back-transformed(95%CI) BSV(SD) Shrink(SD)%
+## a_0.5    7.93                                7.93    1.36       6.79 
+## a_1     -1.48                               -1.48                    
+## a_1.5   -1.04                               -1.04                    
+## a_2    -0.825                              -0.825                    
+## a_2.5   -1.36                               -1.36                    
+## a_3     -2.56                               -2.56                    
+## a_3.5   -2.90                               -2.90                    
+## a_4     -2.06                               -2.06                    
+## v_1      10.0 FIXED FIXED                    1.00                    
+## v_1.5    10.0 FIXED FIXED                    1.00                    
+## v_2      10.0 FIXED FIXED                    1.00                    
+## v_2.5    16.8                                1.00                    
+## v_3      1.35                               0.794                    
+## v_3.5    10.0 FIXED FIXED                    1.00                    
+## v_4      10.0 FIXED FIXED                    1.00                    
+## d_1      10.0 FIXED FIXED                    1.00                    
+## d_1.5    10.0 FIXED FIXED                    1.00                    
+## d_2       102                                1.00                    
+## d_2.5    1.94                               0.874                    
+## d_3      10.0 FIXED FIXED                    1.00                    
+## d_3.5   -10.0 FIXED FIXED                 4.54e-5                    
+## d_4      10.0 FIXED FIXED                    1.00                    
+## Vb      -4.26                               -4.26                    
+## Vm     0.0574                              0.0574                    
+## lthalf   2.87                                17.6                    
+## lEC50   -3.62                              0.0267                    
+## Emax     3.09                                3.09                    
+##  
+##   Covariance Type ($covMethod): failed
+##   No correlations in between subject variability (BSV) matrix
+##   Full BSV covariance ($omega) or correlation ($omegaR; diagonals=SDs) 
+##   Distribution stats (mean/skewness/kurtosis/p-value) available in $shrink 
+##   Information about run found ($runInfo):
+##    • gradient problems with covariance; see $scaleInfo 
+##    • covariance step failed 
+##    • &quot;r,s&quot; not usable (R not PD; S not PD); no covariance 
+##   Censoring ($censInformation): No censoring
+##   Minimization message ($message):  
+##     Normal exit from bobyqa 
+## 
+## ── Fit Data (object is a modified tibble): ──
+## # A tibble: 4,800 × 51
+##   ID      TIME    DV   PRED  IPRED    eta   eye asum_0.5 asum_1 asum_1.5 asum_2
+##   &lt;fct&gt;  &lt;dbl&gt; &lt;int&gt;  &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt; &lt;dbl&gt;    &lt;dbl&gt;  &lt;dbl&gt;    &lt;dbl&gt;  &lt;dbl&gt;
+## 1 1     0.05       6 -1.20  -0.991 -0.371     0     7.56   6.08     5.05   4.22
+## 2 1     0.0833     6 -1.20  -0.991 -0.371     0     7.56   6.08     5.05   4.22
+## 3 1     0.117      7 -0.571 -0.682 -0.371     0     7.56   6.08     5.05   4.22
+## # ℹ 4,797 more rows
+## # ℹ 40 more variables: asum_2.5 &lt;dbl&gt;, asum_3 &lt;dbl&gt;, asum_3.5 &lt;dbl&gt;,
+## #   asum_4 &lt;dbl&gt;, vs_2.5 &lt;dbl&gt;, vs_3 &lt;dbl&gt;, ds_2 &lt;int&gt;, ds_2.5 &lt;dbl&gt;,
+## #   kel &lt;dbl&gt;, EC50 &lt;dbl&gt;, De &lt;dbl&gt;, Ve &lt;dbl&gt;, fs_0.5 &lt;dbl&gt;, fs_1 &lt;dbl&gt;,
+## #   fs_1.5 &lt;dbl&gt;, fs_2 &lt;dbl&gt;, fs_2.5 &lt;dbl&gt;, fs_3 &lt;dbl&gt;, fs_3.5 &lt;dbl&gt;,
+## #   fs_4 &lt;dbl&gt;, ps_0.5 &lt;dbl&gt;, ps_1 &lt;dbl&gt;, ps_1.5 &lt;dbl&gt;, ps_2 &lt;dbl&gt;,
+## #   ps_2.5 &lt;dbl&gt;, ps_3 &lt;dbl&gt;, ps_3.5 &lt;dbl&gt;, ps_4 &lt;dbl&gt;, p_0 &lt;dbl&gt;, …</code></pre>
 <pre class="r"><code>ini0  &lt;- fitF$ui$iniDf
 cand  &lt;- ini0$name[grepl(&quot;^[vd]_&quot;, ini0$name) &amp; !ini0$fix]
 over  &lt;- cand[abs(fitF$theta[cand]) &gt; 10]
@@ -435,67 +484,149 @@ went past 10. At that point <span class="math inline">\(\text{expit}()\)</span> 
 data can’t tell these values apart and they wander off. This is
 exactly what happened in the paper, and the solution there was to fix
 any differential odds parameter beyond <span class="math inline">\(\pm 10\)</span> at <span class="math inline">\(\pm 10\)</span>:</p>
-<pre class="r"><code>fixTen &lt;- paste0(over, &quot; = fix(&quot;, sign(fitF$theta[over]) * 10, &quot;)&quot;,
-                 collapse = &quot;, &quot;)
-olo.cac2 &lt;- eval(str2lang(paste0(&quot;ini(olo.cac, &quot;, fixTen, &quot;)&quot;)))</code></pre>
+<pre class="r"><code>olo.cac2 &lt;- olo.cac
+if (length(over) &gt; 0) {
+  fixTen &lt;- paste0(over, &quot; = fix(&quot;, sign(fitF$theta[over]) * 10, &quot;)&quot;,
+                   collapse = &quot;, &quot;)
+  olo.cac2 &lt;- eval(str2lang(paste0(&quot;ini(olo.cac, &quot;, fixTen, &quot;)&quot;)))
+}</code></pre>
 <pre class="r"><code>fitF2 := nlmixr2(olo.cac2, dat, &quot;focei&quot;,
                  control = foceiControl(print = 0),
                  table = tableControl(npde = FALSE))</code></pre>
-<pre class="r"><code>fitF2</code></pre>
-<p><span class="math display">\[\begin{align*}
-{asum\_0.5} &amp; = {a\_0.5}+{eta} \\
-{asum\_1} &amp; = {a\_1}+{asum\_0.5} \\
-{asum\_1.5} &amp; = {a\_1.5}+{asum\_1} \\
-{asum\_2} &amp; = {a\_2}+{asum\_1.5} \\
-{asum\_2.5} &amp; = {a\_2.5}+{asum\_2} \\
-{asum\_3} &amp; = {a\_3}+{asum\_2.5} \\
-{asum\_3.5} &amp; = {a\_3.5}+{asum\_3} \\
-{asum\_4} &amp; = {a\_4}+{asum\_3.5} \\
-{vs\_1} &amp; = expit({v\_1}, {0}, {1}) \\
-{vs\_1.5} &amp; = expit({v\_1.5}, {0}, {1}) {\times} {vs\_1} \\
-{vs\_2} &amp; = expit({v\_2}, {0}, {1}) {\times} {vs\_1.5} \\
-{vs\_2.5} &amp; = expit({v\_2.5}, {0}, {1}) {\times} {vs\_2} \\
-{vs\_3} &amp; = expit({v\_3}, {0}, {1}) {\times} {vs\_2.5} \\
-{vs\_3.5} &amp; = expit({v\_3.5}, {0}, {1}) {\times} {vs\_3} \\
-{vs\_4} &amp; = expit({v\_4}, {0}, {1}) {\times} {vs\_3.5} \\
-{ds\_1} &amp; = expit({d\_1}, {0}, {1}) \\
-{ds\_1.5} &amp; = expit({d\_1.5}, {0}, {1}) {\times} {ds\_1} \\
-{ds\_2} &amp; = expit({d\_2}, {0}, {1}) {\times} {ds\_1.5} \\
-{ds\_2.5} &amp; = expit({d\_2.5}, {0}, {1}) {\times} {ds\_2} \\
-{ds\_3} &amp; = expit({d\_3}, {0}, {1}) {\times} {ds\_2.5} \\
-{ds\_3.5} &amp; = expit({d\_3.5}, {0}, {1}) {\times} {ds\_3} \\
-{ds\_4} &amp; = expit({d\_4}, {0}, {1}) {\times} {ds\_3.5} \\
-{kel} &amp; = \frac{\log\left({2}\right)}{\exp\left({lthalf}\right)} \\
-{EC50} &amp; = \exp\left({lEC50}\right) \\
-\frac{d \: eye}{dt} &amp; = -{kel} {\times} {eye} \\
-{De} &amp; = \frac{-{Emax} {\times} {eye}}{\left({EC50}+{eye}\right)} \\
-{Ve} &amp; = {Vi} {\times} \left({Vb}+{Vm} {\times} {tdrop}\right) \\
-{fs\_0.5} &amp; = {asum\_0.5}+{Ve}+{De} \\
-{fs\_1} &amp; = {asum\_1}+{Ve} {\times} {vs\_1}+{De} {\times} {ds\_1} \\
-{fs\_1.5} &amp; = {asum\_1.5}+{Ve} {\times} {vs\_1.5}+{De} {\times} {ds\_1.5} \\
-{fs\_2} &amp; = {asum\_2}+{Ve} {\times} {vs\_2}+{De} {\times} {ds\_2} \\
-{fs\_2.5} &amp; = {asum\_2.5}+{Ve} {\times} {vs\_2.5}+{De} {\times} {ds\_2.5} \\
-{fs\_3} &amp; = {asum\_3}+{Ve} {\times} {vs\_3}+{De} {\times} {ds\_3} \\
-{fs\_3.5} &amp; = {asum\_3.5}+{Ve} {\times} {vs\_3.5}+{De} {\times} {ds\_3.5} \\
-{fs\_4} &amp; = {asum\_4}+{Ve} {\times} {vs\_4}+{De} {\times} {ds\_4} \\
-{ps\_0.5} &amp; = expit({fs\_0.5}, {0}, {1}) \\
-{ps\_1} &amp; = expit({fs\_1}, {0}, {1}) \\
-{ps\_1.5} &amp; = expit({fs\_1.5}, {0}, {1}) \\
-{ps\_2} &amp; = expit({fs\_2}, {0}, {1}) \\
-{ps\_2.5} &amp; = expit({fs\_2.5}, {0}, {1}) \\
-{ps\_3} &amp; = expit({fs\_3}, {0}, {1}) \\
-{ps\_3.5} &amp; = expit({fs\_3.5}, {0}, {1}) \\
-{ps\_4} &amp; = expit({fs\_4}, {0}, {1}) \\
-{p\_0} &amp; = {1}-{ps\_0.5} \\
-{p\_0.5} &amp; = {ps\_0.5}-{ps\_1} \\
-{p\_1} &amp; = {ps\_1}-{ps\_1.5} \\
-{p\_1.5} &amp; = {ps\_1.5}-{ps\_2} \\
-{p\_2} &amp; = {ps\_2}-{ps\_2.5} \\
-{p\_2.5} &amp; = {ps\_2.5}-{ps\_3} \\
-{p\_3} &amp; = {ps\_3}-{ps\_3.5} \\
-{p\_3.5} &amp; = {ps\_3.5}-{ps\_4} \\
-{itch} &amp; \sim c({p\_0}, {p\_0.5}, {p\_1}, {p\_1.5}, {p\_2}, {p\_2.5}, {p\_3}, {p\_3.5})
-\end{align*}\]</span></p>
+<pre class="r"><code>print(fitF2)</code></pre>
+<pre><code>## ── nlmixr² log-likelihood FOCEi (outer: bobyqa) ──
+## 
+##            OBJF      AIC      BIC Log-likelihood Condition#(Cov)
+## lFOCEi 6144.134 14997.94 15101.57      -7482.972        45771.34
+##        Condition#(Cor)
+## lFOCEi        101.4263
+## 
+## ── Time (sec $time): ──
+## 
+##            setup optimize covariance preprocess postprocess table compress
+## elapsed 10.04084  154.898   323.7491       0.24       0.129 0.225    0.002
+##             other
+## elapsed 0.2940569
+## 
+## ── Population Parameters ($parFixed or $parFixedDf): ──
+## 
+##          Est.      SE  %RSE Back-transformed(95%CI) BSV(SD) Shrink(SD)%
+## a_0.5    7.92   0.167  2.10       7.92 (7.60, 8.25)    1.36       6.78 
+## a_1     -1.48  0.0546  3.70    -1.48 (-1.58, -1.37)                    
+## a_1.5   -1.04  0.0398  3.84   -1.04 (-1.11, -0.958)                    
+## a_2    -0.825  0.0360  4.37 -0.825 (-0.896, -0.754)                    
+## a_2.5   -1.36  0.0784  5.78    -1.36 (-1.51, -1.20)                    
+## a_3     -2.56   0.110  4.29    -2.56 (-2.77, -2.34)                    
+## a_3.5   -2.90   0.104  3.57    -2.90 (-3.10, -2.70)                    
+## a_4     -2.06   0.168  8.14    -2.06 (-2.39, -1.74)                    
+## v_1      10.0   FIXED FIXED                    1.00                    
+## v_1.5    10.0   FIXED FIXED                    1.00                    
+## v_2      10.0   FIXED FIXED                    1.00                    
+## v_2.5    10.0   FIXED FIXED                    1.00                    
+## v_3      1.36   0.208  15.3    0.795 (0.721, 0.854)                    
+## v_3.5    10.0   FIXED FIXED                    1.00                    
+## v_4      10.0   FIXED FIXED                    1.00                    
+## d_1      10.0   FIXED FIXED                    1.00                    
+## d_1.5    10.0   FIXED FIXED                    1.00                    
+## d_2      10.0   FIXED FIXED                    1.00                    
+## d_2.5    1.94   0.314  16.2    0.874 (0.790, 0.928)                    
+## d_3      10.0   FIXED FIXED                    1.00                    
+## d_3.5   -10.0   FIXED FIXED                 4.54e-5                    
+## d_4      10.0   FIXED FIXED                    1.00                    
+## Vb      -4.26   0.154  3.61    -4.26 (-4.56, -3.96)                    
+## Vm     0.0576 0.00479  8.31 0.0576 (0.0482, 0.0670)                    
+## lthalf   2.88   0.357  12.4       17.9 (8.89, 36.0)                    
+## lEC50   -3.61   0.381  10.5 0.0270 (0.0128, 0.0569)                    
+## Emax     3.08   0.168  5.44       3.08 (2.75, 3.41)                    
+##  
+##   Covariance Type ($covMethod): r,s (full)
+##     other calculated covs (setCov()): r; s; r,s; r (full); s (full)
+##   Some strong fixed parameter correlations exist ($cor) :
+##         cor:a_1,a_0.5   cor:a_1.5,a_0.5     cor:a_2,a_0.5   cor:a_2.5,a_0.5 
+##           -0.402            -0.271            -0.221            -0.451  
+##     cor:a_3,a_0.5   cor:a_3.5,a_0.5     cor:a_4,a_0.5     cor:v_3,a_0.5 
+##           -0.487            -0.161            0.0244            -0.407  
+##   cor:d_2.5,a_0.5      cor:Vb,a_0.5      cor:Vm,a_0.5  cor:lthalf,a_0.5 
+##           -0.327            -0.590             0.168            0.0571  
+##   cor:lEC50,a_0.5    cor:Emax,a_0.5  cor:om.eta,a_0.5     cor:a_1.5,a_1 
+##           0.0459             0.344             0.135           -0.0655  
+##       cor:a_2,a_1     cor:a_2.5,a_1       cor:a_3,a_1     cor:a_3.5,a_1 
+##           0.0361            0.0277            0.0891             0.108  
+##       cor:a_4,a_1       cor:v_3,a_1     cor:d_2.5,a_1        cor:Vb,a_1 
+##           0.0218            0.0415          0.000449            0.0991  
+##        cor:Vm,a_1    cor:lthalf,a_1     cor:lEC50,a_1      cor:Emax,a_1 
+##          -0.0849           -0.0124           -0.0374            -0.177  
+##    cor:om.eta,a_1     cor:a_2,a_1.5   cor:a_2.5,a_1.5     cor:a_3,a_1.5 
+##           -0.156           -0.0429            0.0538             0.109  
+##   cor:a_3.5,a_1.5     cor:a_4,a_1.5     cor:v_3,a_1.5   cor:d_2.5,a_1.5 
+##           0.0187           -0.0136             0.130            0.0250  
+##      cor:Vb,a_1.5      cor:Vm,a_1.5  cor:lthalf,a_1.5   cor:lEC50,a_1.5 
+##            0.112            -0.165           -0.0379           -0.0210  
+##    cor:Emax,a_1.5  cor:om.eta,a_1.5     cor:a_2.5,a_2       cor:a_3,a_2 
+##           -0.181            -0.140           -0.0979            0.0170  
+##     cor:a_3.5,a_2       cor:a_4,a_2       cor:v_3,a_2     cor:d_2.5,a_2 
+##            0.121            0.0219           -0.0185           -0.0681  
+##        cor:Vb,a_2        cor:Vm,a_2    cor:lthalf,a_2     cor:lEC50,a_2 
+##           0.0984           -0.0523            0.0502            0.0468  
+##      cor:Emax,a_2    cor:om.eta,a_2     cor:a_3,a_2.5   cor:a_3.5,a_2.5 
+##          -0.0887           -0.0938           -0.0615            0.0447  
+##     cor:a_4,a_2.5     cor:v_3,a_2.5   cor:d_2.5,a_2.5      cor:Vb,a_2.5 
+##          -0.0935             0.214             0.821             0.327  
+##      cor:Vm,a_2.5  cor:lthalf,a_2.5   cor:lEC50,a_2.5    cor:Emax,a_2.5 
+##          -0.0862           -0.0588           -0.0292            -0.191  
+##  cor:om.eta,a_2.5     cor:a_3.5,a_3       cor:a_4,a_3       cor:v_3,a_3 
+##          0.00273            -0.233           -0.0360             0.682  
+##     cor:d_2.5,a_3        cor:Vb,a_3        cor:Vm,a_3    cor:lthalf,a_3 
+##           -0.106             0.490            -0.108           -0.0617  
+##     cor:lEC50,a_3      cor:Emax,a_3    cor:om.eta,a_3     cor:a_4,a_3.5 
+##          -0.0692            -0.203           -0.0810            -0.127  
+##     cor:v_3,a_3.5   cor:d_2.5,a_3.5      cor:Vb,a_3.5      cor:Vm,a_3.5 
+##           -0.338           -0.0274            0.0393            -0.106  
+##  cor:lthalf,a_3.5   cor:lEC50,a_3.5    cor:Emax,a_3.5  cor:om.eta,a_3.5 
+##          -0.0296            0.0207            -0.110            -0.177  
+##       cor:v_3,a_4     cor:d_2.5,a_4        cor:Vb,a_4        cor:Vm,a_4 
+##          0.00745           -0.0833           -0.0953            0.0863  
+##    cor:lthalf,a_4     cor:lEC50,a_4      cor:Emax,a_4    cor:om.eta,a_4 
+##           0.0444          -0.00408           -0.0515           -0.0927  
+##     cor:d_2.5,v_3        cor:Vb,v_3        cor:Vm,v_3    cor:lthalf,v_3 
+##            0.165             0.283           -0.0934            -0.120  
+##     cor:lEC50,v_3      cor:Emax,v_3    cor:om.eta,v_3      cor:Vb,d_2.5 
+##           -0.111            -0.336           -0.0243             0.295  
+##      cor:Vm,d_2.5  cor:lthalf,d_2.5   cor:lEC50,d_2.5    cor:Emax,d_2.5 
+##          -0.0467           -0.0237           -0.0159           -0.0465  
+##  cor:om.eta,d_2.5         cor:Vm,Vb     cor:lthalf,Vb      cor:lEC50,Vb 
+##           0.0306            -0.554            -0.345            -0.270  
+##       cor:Emax,Vb     cor:om.eta,Vb     cor:lthalf,Vm      cor:lEC50,Vm 
+##           0.0967           -0.0568             0.625             0.333  
+##       cor:Emax,Vm     cor:om.eta,Vm  cor:lEC50,lthalf   cor:Emax,lthalf 
+##         0.000288            0.0628             0.837             0.292  
+## cor:om.eta,lthalf    cor:Emax,lEC50  cor:om.eta,lEC50   cor:om.eta,Emax 
+##          -0.0160             0.502           -0.0254            0.0917  
+##  
+## 
+##   No correlations in between subject variability (BSV) matrix
+##   Full BSV covariance ($omega) or correlation ($omegaR; diagonals=SDs) 
+##   Distribution stats (mean/skewness/kurtosis/p-value) available in $shrink 
+##   Information about run found ($runInfo):
+##    • gradient problems with covariance; see $scaleInfo 
+##   Censoring ($censInformation): No censoring
+##   Minimization message ($message):  
+##     Normal exit from bobyqa 
+## 
+## ── Fit Data (object is a modified tibble): ──
+## # A tibble: 4,800 × 49
+##   ID      TIME    DV   PRED  IPRED    eta   eye asum_0.5 asum_1 asum_1.5 asum_2
+##   &lt;fct&gt;  &lt;dbl&gt; &lt;int&gt;  &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt; &lt;dbl&gt;    &lt;dbl&gt;  &lt;dbl&gt;    &lt;dbl&gt;  &lt;dbl&gt;
+## 1 1     0.05       6 -1.20  -0.993 -0.368     0     7.55   6.08     5.04   4.22
+## 2 1     0.0833     6 -1.20  -0.993 -0.368     0     7.55   6.08     5.04   4.22
+## 3 1     0.117      7 -0.571 -0.681 -0.368     0     7.55   6.08     5.04   4.22
+## # ℹ 4,797 more rows
+## # ℹ 38 more variables: asum_2.5 &lt;dbl&gt;, asum_3 &lt;dbl&gt;, asum_3.5 &lt;dbl&gt;,
+## #   asum_4 &lt;dbl&gt;, vs_3 &lt;dbl&gt;, ds_2.5 &lt;dbl&gt;, kel &lt;dbl&gt;, EC50 &lt;dbl&gt;, De &lt;dbl&gt;,
+## #   Ve &lt;dbl&gt;, fs_0.5 &lt;dbl&gt;, fs_1 &lt;dbl&gt;, fs_1.5 &lt;dbl&gt;, fs_2 &lt;dbl&gt;, fs_2.5 &lt;dbl&gt;,
+## #   fs_3 &lt;dbl&gt;, fs_3.5 &lt;dbl&gt;, fs_4 &lt;dbl&gt;, ps_0.5 &lt;dbl&gt;, ps_1 &lt;dbl&gt;,
+## #   ps_1.5 &lt;dbl&gt;, ps_2 &lt;dbl&gt;, ps_2.5 &lt;dbl&gt;, ps_3 &lt;dbl&gt;, ps_3.5 &lt;dbl&gt;,
+## #   ps_4 &lt;dbl&gt;, p_0 &lt;dbl&gt;, p_0.5 &lt;dbl&gt;, p_1 &lt;dbl&gt;, p_1.5 &lt;dbl&gt;, p_2 &lt;dbl&gt;, …</code></pre>
 <p>Fixing these parameters costs almost nothing in the fit: the objective
 function goes from 6144.131 to
 6144.134. It also helps the covariance step,
@@ -511,65 +642,142 @@ each patient’s likelihood by integrating over <span class="math inline">\(\eta
 point. For categorical data with a large between-patient variability
 (<span class="math inline">\(\omega = 1.38\)</span> here), that approximation can be poor, so it is worth
 checking. Adaptive Gaussian quadrature (<code>agq</code>) integrates with more
-points. With only one <span class="math inline">\(\eta\)</span> per patient, 5 points is still cheap:</p>
+points. With only one <span class="math inline">\(\eta\)</span> per patient, using 5 points is still cheap:</p>
 <pre class="r"><code>fitA := nlmixr2(olo.cac2, dat, &quot;agq&quot;,
                 control = agqControl(nAGQ = 5, print = 0),
                 table = tableControl(npde = FALSE))</code></pre>
-<pre class="r"><code>fitA</code></pre>
-<p><span class="math display">\[\begin{align*}
-{asum\_0.5} &amp; = {a\_0.5}+{eta} \\
-{asum\_1} &amp; = {a\_1}+{asum\_0.5} \\
-{asum\_1.5} &amp; = {a\_1.5}+{asum\_1} \\
-{asum\_2} &amp; = {a\_2}+{asum\_1.5} \\
-{asum\_2.5} &amp; = {a\_2.5}+{asum\_2} \\
-{asum\_3} &amp; = {a\_3}+{asum\_2.5} \\
-{asum\_3.5} &amp; = {a\_3.5}+{asum\_3} \\
-{asum\_4} &amp; = {a\_4}+{asum\_3.5} \\
-{vs\_1} &amp; = expit({v\_1}, {0}, {1}) \\
-{vs\_1.5} &amp; = expit({v\_1.5}, {0}, {1}) {\times} {vs\_1} \\
-{vs\_2} &amp; = expit({v\_2}, {0}, {1}) {\times} {vs\_1.5} \\
-{vs\_2.5} &amp; = expit({v\_2.5}, {0}, {1}) {\times} {vs\_2} \\
-{vs\_3} &amp; = expit({v\_3}, {0}, {1}) {\times} {vs\_2.5} \\
-{vs\_3.5} &amp; = expit({v\_3.5}, {0}, {1}) {\times} {vs\_3} \\
-{vs\_4} &amp; = expit({v\_4}, {0}, {1}) {\times} {vs\_3.5} \\
-{ds\_1} &amp; = expit({d\_1}, {0}, {1}) \\
-{ds\_1.5} &amp; = expit({d\_1.5}, {0}, {1}) {\times} {ds\_1} \\
-{ds\_2} &amp; = expit({d\_2}, {0}, {1}) {\times} {ds\_1.5} \\
-{ds\_2.5} &amp; = expit({d\_2.5}, {0}, {1}) {\times} {ds\_2} \\
-{ds\_3} &amp; = expit({d\_3}, {0}, {1}) {\times} {ds\_2.5} \\
-{ds\_3.5} &amp; = expit({d\_3.5}, {0}, {1}) {\times} {ds\_3} \\
-{ds\_4} &amp; = expit({d\_4}, {0}, {1}) {\times} {ds\_3.5} \\
-{kel} &amp; = \frac{\log\left({2}\right)}{\exp\left({lthalf}\right)} \\
-{EC50} &amp; = \exp\left({lEC50}\right) \\
-\frac{d \: eye}{dt} &amp; = -{kel} {\times} {eye} \\
-{De} &amp; = \frac{-{Emax} {\times} {eye}}{\left({EC50}+{eye}\right)} \\
-{Ve} &amp; = {Vi} {\times} \left({Vb}+{Vm} {\times} {tdrop}\right) \\
-{fs\_0.5} &amp; = {asum\_0.5}+{Ve}+{De} \\
-{fs\_1} &amp; = {asum\_1}+{Ve} {\times} {vs\_1}+{De} {\times} {ds\_1} \\
-{fs\_1.5} &amp; = {asum\_1.5}+{Ve} {\times} {vs\_1.5}+{De} {\times} {ds\_1.5} \\
-{fs\_2} &amp; = {asum\_2}+{Ve} {\times} {vs\_2}+{De} {\times} {ds\_2} \\
-{fs\_2.5} &amp; = {asum\_2.5}+{Ve} {\times} {vs\_2.5}+{De} {\times} {ds\_2.5} \\
-{fs\_3} &amp; = {asum\_3}+{Ve} {\times} {vs\_3}+{De} {\times} {ds\_3} \\
-{fs\_3.5} &amp; = {asum\_3.5}+{Ve} {\times} {vs\_3.5}+{De} {\times} {ds\_3.5} \\
-{fs\_4} &amp; = {asum\_4}+{Ve} {\times} {vs\_4}+{De} {\times} {ds\_4} \\
-{ps\_0.5} &amp; = expit({fs\_0.5}, {0}, {1}) \\
-{ps\_1} &amp; = expit({fs\_1}, {0}, {1}) \\
-{ps\_1.5} &amp; = expit({fs\_1.5}, {0}, {1}) \\
-{ps\_2} &amp; = expit({fs\_2}, {0}, {1}) \\
-{ps\_2.5} &amp; = expit({fs\_2.5}, {0}, {1}) \\
-{ps\_3} &amp; = expit({fs\_3}, {0}, {1}) \\
-{ps\_3.5} &amp; = expit({fs\_3.5}, {0}, {1}) \\
-{ps\_4} &amp; = expit({fs\_4}, {0}, {1}) \\
-{p\_0} &amp; = {1}-{ps\_0.5} \\
-{p\_0.5} &amp; = {ps\_0.5}-{ps\_1} \\
-{p\_1} &amp; = {ps\_1}-{ps\_1.5} \\
-{p\_1.5} &amp; = {ps\_1.5}-{ps\_2} \\
-{p\_2} &amp; = {ps\_2}-{ps\_2.5} \\
-{p\_2.5} &amp; = {ps\_2.5}-{ps\_3} \\
-{p\_3} &amp; = {ps\_3}-{ps\_3.5} \\
-{p\_3.5} &amp; = {ps\_3.5}-{ps\_4} \\
-{itch} &amp; \sim c({p\_0}, {p\_0.5}, {p\_1}, {p\_1.5}, {p\_2}, {p\_2.5}, {p\_3}, {p\_3.5})
-\end{align*}\]</span></p>
+<pre class="r"><code>print(fitA)</code></pre>
+<pre><code>## ── nlmixr² log-likelihood AGQi (outer: bobyqa; nAGQ=5) ──
+## 
+##          OBJF      AIC      BIC Log-likelihood Condition#(Cov) Condition#(Cor)
+## AGQ5 6140.298 14994.11 15097.73      -7481.054         44895.2        100.5123
+## 
+## ── Time (sec $time): ──
+## 
+##            setup optimize covariance preprocess postprocess table compress
+## elapsed 6.379818 196.8645   367.6623      0.144        0.06 0.126    0.002
+##             other
+## elapsed 0.1524338
+## 
+## ── Population Parameters ($parFixed or $parFixedDf): ──
+## 
+##          Est.      SE  %RSE Back-transformed(95%CI) BSV(SD) Shrink(SD)%
+## a_0.5    7.92   0.167  2.10       7.92 (7.60, 8.25)    1.36       6.90 
+## a_1     -1.48  0.0545  3.70    -1.48 (-1.58, -1.37)                    
+## a_1.5   -1.04  0.0398  3.84   -1.04 (-1.11, -0.958)                    
+## a_2    -0.825  0.0360  4.37 -0.825 (-0.896, -0.754)                    
+## a_2.5   -1.36  0.0785  5.78    -1.36 (-1.51, -1.20)                    
+## a_3     -2.56   0.110  4.28    -2.56 (-2.77, -2.34)                    
+## a_3.5   -2.90   0.104  3.58    -2.90 (-3.10, -2.70)                    
+## a_4     -2.07   0.168  8.14    -2.07 (-2.39, -1.74)                    
+## v_1      10.0   FIXED FIXED                    1.00                    
+## v_1.5    10.0   FIXED FIXED                    1.00                    
+## v_2      10.0   FIXED FIXED                    1.00                    
+## v_2.5    10.0   FIXED FIXED                    1.00                    
+## v_3      1.36   0.208  15.3    0.795 (0.721, 0.854)                    
+## v_3.5    10.0   FIXED FIXED                    1.00                    
+## v_4      10.0   FIXED FIXED                    1.00                    
+## d_1      10.0   FIXED FIXED                    1.00                    
+## d_1.5    10.0   FIXED FIXED                    1.00                    
+## d_2      10.0   FIXED FIXED                    1.00                    
+## d_2.5    1.94   0.314  16.2    0.874 (0.790, 0.928)                    
+## d_3      10.0   FIXED FIXED                    1.00                    
+## d_3.5   -10.0   FIXED FIXED                 4.54e-5                    
+## d_4      10.0   FIXED FIXED                    1.00                    
+## Vb      -4.26   0.153  3.60    -4.26 (-4.56, -3.96)                    
+## Vm     0.0575 0.00477  8.29 0.0575 (0.0482, 0.0668)                    
+## lthalf   2.88   0.351  12.2       17.8 (8.92, 35.4)                    
+## lEC50   -3.62   0.379  10.5 0.0268 (0.0128, 0.0564)                    
+## Emax     3.08   0.168  5.44       3.08 (2.75, 3.41)                    
+##  
+##   Covariance Type ($covMethod): r,s (full)
+##     other calculated covs (setCov()): r; s; r,s; r (full); s (full)
+##   Some strong fixed parameter correlations exist ($cor) :
+##         cor:a_1,a_0.5   cor:a_1.5,a_0.5     cor:a_2,a_0.5   cor:a_2.5,a_0.5 
+##           -0.402            -0.271            -0.221            -0.451  
+##     cor:a_3,a_0.5   cor:a_3.5,a_0.5     cor:a_4,a_0.5     cor:v_3,a_0.5 
+##           -0.486            -0.161            0.0244            -0.407  
+##   cor:d_2.5,a_0.5      cor:Vb,a_0.5      cor:Vm,a_0.5  cor:lthalf,a_0.5 
+##           -0.327            -0.590             0.168            0.0571  
+##   cor:lEC50,a_0.5    cor:Emax,a_0.5  cor:om.eta,a_0.5     cor:a_1.5,a_1 
+##           0.0453             0.344             0.134           -0.0655  
+##       cor:a_2,a_1     cor:a_2.5,a_1       cor:a_3,a_1     cor:a_3.5,a_1 
+##           0.0360            0.0277            0.0886             0.108  
+##       cor:a_4,a_1       cor:v_3,a_1     cor:d_2.5,a_1        cor:Vb,a_1 
+##           0.0217            0.0412          0.000552            0.0990  
+##        cor:Vm,a_1    cor:lthalf,a_1     cor:lEC50,a_1      cor:Emax,a_1 
+##          -0.0855           -0.0130           -0.0379            -0.177  
+##    cor:om.eta,a_1     cor:a_2,a_1.5   cor:a_2.5,a_1.5     cor:a_3,a_1.5 
+##           -0.155           -0.0429            0.0540             0.109  
+##   cor:a_3.5,a_1.5     cor:a_4,a_1.5     cor:v_3,a_1.5   cor:d_2.5,a_1.5 
+##           0.0188           -0.0137             0.130            0.0251  
+##      cor:Vb,a_1.5      cor:Vm,a_1.5  cor:lthalf,a_1.5   cor:lEC50,a_1.5 
+##            0.112            -0.166           -0.0381           -0.0209  
+##    cor:Emax,a_1.5  cor:om.eta,a_1.5     cor:a_2.5,a_2       cor:a_3,a_2 
+##           -0.181            -0.140           -0.0978            0.0170  
+##     cor:a_3.5,a_2       cor:a_4,a_2       cor:v_3,a_2     cor:d_2.5,a_2 
+##            0.121            0.0218           -0.0185           -0.0681  
+##        cor:Vb,a_2        cor:Vm,a_2    cor:lthalf,a_2     cor:lEC50,a_2 
+##           0.0987           -0.0529            0.0501            0.0466  
+##      cor:Emax,a_2    cor:om.eta,a_2     cor:a_3,a_2.5   cor:a_3.5,a_2.5 
+##          -0.0890           -0.0935           -0.0621            0.0447  
+##     cor:a_4,a_2.5     cor:v_3,a_2.5   cor:d_2.5,a_2.5      cor:Vb,a_2.5 
+##          -0.0934             0.214             0.821             0.327  
+##      cor:Vm,a_2.5  cor:lthalf,a_2.5   cor:lEC50,a_2.5    cor:Emax,a_2.5 
+##          -0.0863           -0.0585           -0.0281            -0.190  
+##  cor:om.eta,a_2.5     cor:a_3.5,a_3       cor:a_4,a_3       cor:v_3,a_3 
+##          0.00288            -0.232           -0.0360             0.681  
+##     cor:d_2.5,a_3        cor:Vb,a_3        cor:Vm,a_3    cor:lthalf,a_3 
+##           -0.107             0.490            -0.107           -0.0616  
+##     cor:lEC50,a_3      cor:Emax,a_3    cor:om.eta,a_3     cor:a_4,a_3.5 
+##          -0.0691            -0.203           -0.0798            -0.127  
+##     cor:v_3,a_3.5   cor:d_2.5,a_3.5      cor:Vb,a_3.5      cor:Vm,a_3.5 
+##           -0.337           -0.0273            0.0387            -0.106  
+##  cor:lthalf,a_3.5   cor:lEC50,a_3.5    cor:Emax,a_3.5  cor:om.eta,a_3.5 
+##          -0.0290            0.0214            -0.110            -0.177  
+##       cor:v_3,a_4     cor:d_2.5,a_4        cor:Vb,a_4        cor:Vm,a_4 
+##          0.00768           -0.0831           -0.0953            0.0864  
+##    cor:lthalf,a_4     cor:lEC50,a_4      cor:Emax,a_4    cor:om.eta,a_4 
+##           0.0439          -0.00470           -0.0517           -0.0923  
+##     cor:d_2.5,v_3        cor:Vb,v_3        cor:Vm,v_3    cor:lthalf,v_3 
+##            0.165             0.283           -0.0927            -0.120  
+##     cor:lEC50,v_3      cor:Emax,v_3    cor:om.eta,v_3      cor:Vb,d_2.5 
+##           -0.111            -0.336           -0.0236             0.295  
+##      cor:Vm,d_2.5  cor:lthalf,d_2.5   cor:lEC50,d_2.5    cor:Emax,d_2.5 
+##          -0.0467           -0.0230           -0.0148           -0.0464  
+##  cor:om.eta,d_2.5         cor:Vm,Vb     cor:lthalf,Vb      cor:lEC50,Vb 
+##           0.0304            -0.552            -0.341            -0.266  
+##       cor:Emax,Vb     cor:om.eta,Vb     cor:lthalf,Vm      cor:lEC50,Vm 
+##           0.0989           -0.0560             0.619             0.325  
+##       cor:Emax,Vm     cor:om.eta,Vm  cor:lEC50,lthalf   cor:Emax,lthalf 
+##         -0.00286            0.0626             0.836             0.293  
+## cor:om.eta,lthalf    cor:Emax,lEC50  cor:om.eta,lEC50   cor:om.eta,Emax 
+##          -0.0158             0.502           -0.0251            0.0917  
+##  
+## 
+##   No correlations in between subject variability (BSV) matrix
+##   Full BSV covariance ($omega) or correlation ($omegaR; diagonals=SDs) 
+##   Distribution stats (mean/skewness/kurtosis/p-value) available in $shrink 
+##   Information about run found ($runInfo):
+##    • gradient problems with covariance; see $scaleInfo 
+##   Censoring ($censInformation): No censoring
+##   Minimization message ($message):  
+##     Normal exit from bobyqa 
+## 
+## ── Fit Data (object is a modified tibble): ──
+## # A tibble: 4,800 × 49
+##   ID      TIME    DV   PRED  IPRED    eta   eye asum_0.5 asum_1 asum_1.5 asum_2
+##   &lt;fct&gt;  &lt;dbl&gt; &lt;int&gt;  &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt; &lt;dbl&gt;    &lt;dbl&gt;  &lt;dbl&gt;    &lt;dbl&gt;  &lt;dbl&gt;
+## 1 1     0.05       6 -1.21  -0.993 -0.370     0     7.55   6.08     5.04   4.22
+## 2 1     0.0833     6 -1.21  -0.993 -0.370     0     7.55   6.08     5.04   4.22
+## 3 1     0.117      7 -0.571 -0.681 -0.370     0     7.55   6.08     5.04   4.22
+## # ℹ 4,797 more rows
+## # ℹ 38 more variables: asum_2.5 &lt;dbl&gt;, asum_3 &lt;dbl&gt;, asum_3.5 &lt;dbl&gt;,
+## #   asum_4 &lt;dbl&gt;, vs_3 &lt;dbl&gt;, ds_2.5 &lt;dbl&gt;, kel &lt;dbl&gt;, EC50 &lt;dbl&gt;, De &lt;dbl&gt;,
+## #   Ve &lt;dbl&gt;, fs_0.5 &lt;dbl&gt;, fs_1 &lt;dbl&gt;, fs_1.5 &lt;dbl&gt;, fs_2 &lt;dbl&gt;, fs_2.5 &lt;dbl&gt;,
+## #   fs_3 &lt;dbl&gt;, fs_3.5 &lt;dbl&gt;, fs_4 &lt;dbl&gt;, ps_0.5 &lt;dbl&gt;, ps_1 &lt;dbl&gt;,
+## #   ps_1.5 &lt;dbl&gt;, ps_2 &lt;dbl&gt;, ps_2.5 &lt;dbl&gt;, ps_3 &lt;dbl&gt;, ps_3.5 &lt;dbl&gt;,
+## #   ps_4 &lt;dbl&gt;, p_0 &lt;dbl&gt;, p_0.5 &lt;dbl&gt;, p_1 &lt;dbl&gt;, p_1.5 &lt;dbl&gt;, p_2 &lt;dbl&gt;, …</code></pre>
 </div>
 <div id="comparing-the-estimates-to-the-truth" class="section level3">
 <h3>Comparing the estimates to the truth</h3>
@@ -706,22 +914,25 @@ approximation is already good here, and the extra quadrature points
 don’t change the answer.</p>
 <p>Some estimates are a few standard errors from the values used to
 simulate the data (for example <code>a_0.5</code>, <code>a_2.5</code>, <code>Vb</code> and <code>Emax</code>).
-Since both methods agree, this is not an approximation problem. One
-way to check is to evaluate the objective function at the true values,
-without estimating anything (<code>maxOuterIterations = 0</code>):</p>
-<pre class="r"><code>fitT := nlmixr2(olo.cac, dat, &quot;focei&quot;,
-                control = foceiControl(print = 0, maxOuterIterations = 0,
-                                       covMethod = &quot;&quot;),
-                table = tableControl(npde = FALSE))</code></pre>
-<p>The objective function at the true values is
-6211.4, compared to
-6144.1 for the <code>focei</code> fit, even though the
-fit has <code>v_2.5</code> and <code>d_2</code> fixed away from their true values. So the estimates really do describe
-this simulated study better than the truth does. Several of these
-parameters trade off against each other (the baseline, vehicle and drug
-effects all shift the same cumulative logits), so a single study of 400
-patients can land some distance from the truth along that ridge. A
-different seed would land somewhere else.</p>
+Since both methods agree, this is not an approximation problem. It is
+an identifiability problem: the baseline, vehicle and drug effects all
+shift the same cumulative logits, so several parameters can trade off
+against each other with almost no change in the fit. The estimated
+correlations show this:</p>
+<pre class="r"><code>pars &lt;- c(&quot;a_0.5&quot;, &quot;a_2.5&quot;, &quot;Vb&quot;, &quot;Emax&quot;, &quot;v_3&quot;, &quot;d_2.5&quot;)
+round(cov2cor(fitA$cov)[pars, pars], 2)</code></pre>
+<pre><code>##       a_0.5 a_2.5    Vb  Emax   v_3 d_2.5
+## a_0.5  1.00 -0.45 -0.59  0.34 -0.41 -0.33
+## a_2.5 -0.45  1.00  0.33 -0.19  0.21  0.82
+## Vb    -0.59  0.33  1.00  0.10  0.28  0.30
+## Emax   0.34 -0.19  0.10  1.00 -0.34 -0.05
+## v_3   -0.41  0.21  0.28 -0.34  1.00  0.17
+## d_2.5 -0.33  0.82  0.30 -0.05  0.17  1.00</code></pre>
+<p>A single study of 400 patients can therefore land some distance from
+the true values along this ridge, while still predicting the itching
+scores well, as the next section shows. This is the same reason the
+paper had to fix the differential odds parameters that wandered past
+<span class="math inline">\(\pm 10\)</span>: the model has more flexibility than one study can pin down.</p>
 </div>
 <div id="checking-the-fit" class="section level3">
 <h3>Checking the fit</h3>
@@ -730,13 +941,17 @@ observed frequency of each itching score with the model predictions, in
 each treatment arm and at each challenge. There are two kinds of
 prediction:</p>
 <ul>
-<li><strong>Individual predictions</strong> include the between-patient variability:
-the predicted probabilities are averaged over many simulated patients,
-each with their own <span class="math inline">\(\eta_i\)</span>.</li>
-<li><strong>Population predictions</strong> are for the typical patient (<span class="math inline">\(\eta = 0\)</span>).</li>
+<li><p><strong>With between-patient variability</strong>: the predicted probabilities
+are averaged over many simulated patients, each with their own
+<span class="math inline">\(\eta_i\)</span>. The paper calls these “individual predicted”, but they
+are really population-averaged (marginal) frequencies, not
+individual predictions in the usual <code>IPRED</code> sense.</p></li>
+<li><p><strong>Typical patient</strong>: the probabilities for <span class="math inline">\(\eta = 0\)</span> (the paper’s
+“population predicted”).</p></li>
 </ul>
 <p>Because the model gives the probability of every score directly, there
-is no need to draw random scores; averaging <code>p_0</code> … <code>p_4</code> over 10,000
+is no need to draw random scores; averaging <code>p_0</code> … <code>p_3.5</code> (and
+<code>p_4 = 1 - p_0 - ... - p_3.5</code>) over 10,000
 simulated patients per arm gives smooth predicted frequencies. The final
 estimates are in <code>fitA$finalUi</code>:</p>
 <pre class="r"><code>nsim &lt;- 10000
@@ -758,8 +973,8 @@ predFreq &lt;- function(ui, type) {
 }
 
 set.seed(42)
-pred &lt;- rbind(predFreq(fitA$finalUi, &quot;Individual predicted&quot;),
-              predFreq(fitA$finalUi |&gt; zeroRe(), &quot;Population predicted&quot;))</code></pre>
+pred &lt;- rbind(predFreq(fitA$finalUi, &quot;With variability&quot;),
+              predFreq(fitA$finalUi |&gt; zeroRe(), &quot;Typical patient&quot;))</code></pre>
 <pre class="r"><code>obsFreq &lt;- dat |&gt;
   filter(evid == 0) |&gt;
   mutate(score = (dv - 1) / 2) |&gt;
@@ -778,7 +993,7 @@ meanSd &lt;- function(d) {
               .groups = &quot;drop&quot;)
 }
 lab &lt;- meanSd(obsFreq) |&gt;
-  left_join(meanSd(filter(pred, type == &quot;Individual predicted&quot;)),
+  left_join(meanSd(filter(pred, type == &quot;With variability&quot;)),
             by = c(&quot;arm&quot;, &quot;visit&quot;), suffix = c(&quot;.obs&quot;, &quot;.ipred&quot;)) |&gt;
   mutate(label = sprintf(&quot;Obs %.2f (%.2f)\nPred %.2f (%.2f)&quot;,
                          m.obs, s.obs, m.ipred, s.ipred))
@@ -792,37 +1007,91 @@ ggplot(obsFreq, aes(score, freq)) +
   facet_grid(arm ~ visit) +
   scale_x_continuous(breaks = 0:4) +
   scale_y_continuous(expand = expansion(mult = c(0.02, 0.4))) +
-  scale_color_manual(values = c(&quot;Individual predicted&quot; = &quot;#1b6ca8&quot;,
-                                &quot;Population predicted&quot; = &quot;#d1495b&quot;)) +
+  scale_color_manual(values = c(&quot;With variability&quot; = &quot;#1b6ca8&quot;,
+                                &quot;Typical patient&quot; = &quot;#d1495b&quot;)) +
   labs(x = &quot;Itching score&quot;, y = &quot;Frequency&quot;, color = NULL, linetype = NULL,
        title = &quot;Observed (bars) vs predicted itching score frequencies&quot;) +
   theme(legend.position = &quot;bottom&quot;)</code></pre>
 <p><img src="{{< blogdown/postref >}}index_files/figure-html/obs-pred-1.png" alt="" width="100%" /></p>
-<p>The individual predictions follow the observed frequencies, and the
-observed and predicted means and SDs agree, in every arm and at every
-challenge. The population predictions are close too, but they are a
-little more peaked: they describe the typical patient, not the average
-patient. With a between-patient SD of
+<p>The predictions with between-patient variability follow the observed
+frequencies, and the observed and predicted means and SDs agree, in
+every arm and at every challenge. The typical-patient predictions are
+close too, but they are a little more peaked: they describe the typical
+patient, not the average patient. With a between-patient SD of
 1.36 on the log-odds scale, real
 patients spread out more across the scores, which is why the paper
 included the between-patient variability when predicting the clinical
 outcome.</p>
 </div>
+<div id="more-goodness-of-fit-plots" class="section level3">
+<h3>More goodness-of-fit plots</h3>
+<p>The same comparison can be shown as stacked bars, which is how
+categorical fits are often presented. The fitted bars are the
+predictions with between-patient variability from above:</p>
+<pre class="r"><code>stack &lt;- rbind(
+  obsFreq |&gt; select(arm, visit, score, freq) |&gt; mutate(source = &quot;Observed&quot;),
+  pred |&gt; filter(type == &quot;With variability&quot;) |&gt;
+    select(arm, visit, score, freq) |&gt; mutate(source = &quot;Fitted&quot;)
+) |&gt;
+  mutate(source = factor(source, levels = c(&quot;Observed&quot;, &quot;Fitted&quot;)),
+         score = factor(score))
+
+ggplot(stack, aes(arm, freq, fill = score)) +
+  geom_col() +
+  facet_grid(source ~ visit) +
+  scale_fill_viridis_d(direction = -1) +
+  labs(x = NULL, y = &quot;Proportion&quot;, fill = &quot;Itching\nscore&quot;,
+       title = &quot;Observed and fitted itching score distributions&quot;) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))</code></pre>
+<p><img src="{{< blogdown/postref >}}index_files/figure-html/stacked-1.png" alt="" width="100%" /></p>
+<p>A categorical visual predictive check (VPC) asks whether the observed
+proportion of each score falls inside what the model predicts for a
+study of this size. Here I simulate 200 copies of the study from the
+final estimates (each with new patients, so new <span class="math inline">\(\eta_i\)</span>), and use
+<code>vpc_cat()</code> from the <code>vpc</code> package for the 24-hour challenge, the
+endpoint the paper focused on:</p>
+<pre class="r"><code>nrep &lt;- 200
+obs24 &lt;- dat |&gt;
+  filter(evid == 0, visit == &quot;24 h&quot;) |&gt;
+  transmute(id, conc = arms$conc[match(arm, arms$arm)], dv = (dv - 1) / 2)
+
+set.seed(8675)
+sim24 &lt;- rxSolve(fitA$finalUi, dat |&gt; select(-dv), nStud = nrep,
+                 returnType = &quot;data.frame&quot;) |&gt;
+  left_join(dat |&gt; filter(evid == 0) |&gt; distinct(id, time, arm, visit),
+            by = c(&quot;id&quot;, &quot;time&quot;)) |&gt;
+  filter(visit == &quot;24 h&quot;) |&gt;
+  transmute(rep = sim.id, id, conc = arms$conc[match(arm, arms$arm)],
+            dv = (sim - 1) / 2)</code></pre>
+<pre class="r"><code>vpc_cat(
+  obs = obs24, sim = sim24,
+  obs_cols = list(id = &quot;id&quot;, idv = &quot;conc&quot;, dv = &quot;dv&quot;),
+  sim_cols = list(id = &quot;id&quot;, idv = &quot;conc&quot;, dv = &quot;dv&quot;, sim = &quot;rep&quot;),
+  bins = c(-0.05, 0.05, 0.15, 0.45, 0.75),  # one bin per concentration
+  smooth = FALSE,
+  xlab = &quot;Olopatadine concentration (%)&quot;, ylab = &quot;Proportion&quot;,
+  title = &quot;Categorical VPC at the 24-hour challenge&quot;
+)</code></pre>
+<p><img src="{{< blogdown/postref >}}index_files/figure-html/vpc-cat-1.png" alt="" width="100%" /></p>
+<p>Each panel is one itching score. The solid line is the observed
+proportion, the dashed line is the median of the simulated studies, and
+the shaded boxes are the 90% prediction intervals.</p>
+</div>
 <div id="summary" class="section level3">
 <h3>Summary</h3>
 <ul>
-<li>Ordinal endpoints like itching scores are written in <code>nlmixr2</code> with
+<li><p>Ordinal endpoints like itching scores are written in <code>nlmixr2</code> with
 <code>y ~ c(p1, p2, ...)</code>, listing all but the last category’s
-probability.</li>
-<li>A differential odds model is just more model code: running products
-of <code>expit()</code> terms let an effect fade out for some categories.</li>
-<li>Parameters that run off to <span class="math inline">\(\pm \infty\)</span> on the logit scale can be
-fixed, the same way the paper did.</li>
-<li>For categorical data with large variability, <code>agq</code> is an easy way to
-check the Laplacian approximation; here it gave the same answer as
-<code>focei</code>.</li>
-<li>Comparing the predicted and observed frequency of each score, with
+probability.</p></li>
+<li><p>A differential odds model is just more model code: running products
+of <code>expit()</code> terms let an effect fade out for some categories.</p></li>
+<li><p>Parameters that run off to <span class="math inline">\(\pm \infty\)</span> on the logit scale can be
+fixed, the same way the paper did.</p></li>
+<li><p>For categorical data with large variability, <code>agq</code> is an easy way to
+check a more robust objective approximation; here it gave the same answer as
+<code>focei</code>.</p></li>
+<li><p>Comparing the predicted and observed frequency of each score, with
 and without the between-patient variability, is a natural diagnostic
-for an ordinal model.</li>
+for an ordinal model.</p></li>
 </ul>
 </div>
