@@ -1,0 +1,652 @@
+---
+title: "Priors in [nlmixr^2^]{.nlmixr}"
+subtitle: "Writing prior information into ini() and what each estimation method does with it"
+author: "Matthew Fidler"
+institute: "On behalf of the [nlmixr2]{.nlmixr} team"
+# The title slide is generated from the YAML, so a ::: {.notes} div cannot be
+# attached to it in markdown -- one placed before the first heading becomes a
+# separate blank slide.  reveal reads speaker notes from data-notes as well.
+title-slide-attributes:
+  data-notes: "Today we are going to talk about priors: how to write what you already know about a model's parameters into the model, and what each estimation method does with it."
+format:
+  nlmixr2-revealjs:
+    embed-resources: false
+    # MathJax stays enabled -- math is fine in the SLIDE BODIES.  Keep it OUT
+    # of the ::: {.notes} blocks: the notes are the spoken script.
+    include-in-header:
+      text: |
+        <style>
+        svg.dg {
+          display: block;
+          width: 100%;
+          height: auto;
+          max-height: 545px;
+          margin: 0.2em auto 0 auto;
+          font-family: "Calibri", "Carlito", "Segoe UI", sans-serif;
+        }
+        svg.dg text { fill: #0f243e; }
+        svg.dg .t   { font-size: 19px; }
+        svg.dg .lab { font-size: 19px; font-weight: 700; }
+        svg.dg .big { font-size: 26px; font-weight: 700; }
+        svg.dg .sm  { font-size: 15px; fill: #5a6b80; }
+        svg.dg .mono { font-family: "Courier New", "Liberation Mono", monospace; font-size: 17px; }
+        svg.dg .red  { fill: #b40000; }
+        svg.dg .blue { fill: #1f497d; }
+        svg.dg .grn  { fill: #4a7d18; }
+        svg.dg .wht  { fill: #ffffff; }
+
+        /* section-break slides: one captioned illustration */
+        .reveal section.sectionbreak img {
+          display: block; margin: 0.35em auto 0 auto;
+          max-height: 510px; max-width: 100%;
+          width: auto !important; height: auto !important;
+          object-fit: contain; border-radius: 6px;
+        }
+        /* evidence figures rendered by make-figures.R */
+        .reveal img.plot {
+          display: block; margin: 0.2em auto 0 auto;
+          max-height: 500px; max-width: 100%;
+          width: auto !important; height: auto !important;
+        }
+        /* outline slide: the section figures, captioned */
+        .reveal .figgrid {
+          display: grid; grid-template-columns: repeat(2, 1fr);
+          gap: 0.3em 0.9em; margin: 0.3em auto 0 auto; width: 72%;
+        }
+        .reveal .figgrid figure { margin: 0; }
+        .reveal .figgrid img {
+          width: 100%; display: block; border-radius: 4px;
+          aspect-ratio: 16 / 9; object-fit: cover;
+        }
+        .reveal .figgrid figcaption {
+          font-size: 0.5em; line-height: 1.2; margin-top: 0.15em;
+          color: #17375d;
+        }
+
+        /* Quarto's .columns is inline-block, so `gap` does nothing; pad
+           the columns instead. */
+        .reveal .columns > .column {
+          box-sizing: border-box;
+          padding: 0 0.7em;
+        }
+        .reveal .columns > .column:first-child { padding-left: 0; }
+        .reveal .columns > .column:last-child  { padding-right: 0; }
+
+        /* data tables: readable at distance */
+        .reveal .bigtable table { font-size: 24px; }
+        .reveal .bigtable th,
+        .reveal .bigtable td { padding: 0.3em 0.55em; }
+        .reveal .midtable table { font-size: 20px; }
+        .reveal .midtable th,
+        .reveal .midtable td { padding: 0.25em 0.45em; }
+
+        .reveal .codemid pre code {
+          font-size: 20px; line-height: 1.3;
+        }
+        .reveal .smallnote { font-size: 0.6em; color: #17375d; }
+        </style>
+---
+
+## This talk, in four parts
+
+::: figgrid
+<figure>
+<img src="images/sec-1-syntax.jpg" alt="">
+<figcaption><b>1.</b> A prior is one line in ini()</figcaption>
+</figure>
+<figure>
+<img src="images/sec-2-borrow.jpg" alt="">
+<figcaption><b>2.</b> Borrowing from an earlier study</figcaption>
+</figure>
+<figure>
+<img src="images/sec-3-methods.jpg" alt="">
+<figcaption><b>3.</b> What each estimation method does with a prior</figcaption>
+</figure>
+<figure>
+<img src="images/sec-4-reading.jpg" alt="">
+<figcaption><b>4.</b> Omega conventions, and reading the fit</figcaption>
+</figure>
+:::
+
+::: {.notes}
+There are four parts to this talk.
+
+First, how to write a prior. It is one line in the model.
+
+Second, an example where a prior lets a small study borrow from an
+earlier one.
+
+Third, what each estimation method does with a prior.
+
+And fourth, the different ways a prior on a variability can be read,
+and how to read a fit that has priors.
+:::
+
+## 1. A prior is one line in ini() {.sectionbreak}
+
+![](images/sec-1-syntax.jpg){.nostretch fig-alt="Illustration: Matt files a card into a drawer of a tall wooden card catalog, next to the card already there, with a glowing bell curve floating above it"}
+
+::: {.notes}
+So let's start with how to write one.
+:::
+
+## A prior sits next to the parameter it describes
+
+::: codemid
+```r
+one.cmt <- function() {
+  ini({
+    tka <- 0.45; tcl <- 1; tv <- 3.45
+    eta.ka ~ 0.6; eta.cl ~ 0.3; eta.v ~ 0.1
+    add.sd <- 0.7
+
+    prior(tka)    ~ dnorm(0.45, 0.2)   # mean, sd
+    prior(tcl)    ~ 0.04               # shorthand: normal, centered on 1, variance 0.04
+    prior(add.sd) ~ dcauchy(0, 2.5)    # truncated to add.sd's bounds: a half-Cauchy
+  })
+  model({ ... })
+}
+```
+:::
+
+::: {.smallnote}
+R names where R and Stan agree (`dnorm()`, `dlnorm()`, `dgamma()`), camelCase otherwise (`studentT()`, `invWishart()`); `lotri::lotriPriorDists()` lists them all
+:::
+
+::: {.notes}
+A prior is a line that starts with the word prior, names the parameter
+in parentheses, and gives its distribution after a tilde. It can go
+anywhere in the initial-estimates block.
+
+Here the typical absorption rate gets a normal prior, with a mean and a
+standard deviation. Clearance uses a shorthand, which I'll come back to.
+And the residual error gets a Cauchy prior. Because the residual error
+can't go below zero, its prior is cut off at zero, so it becomes a
+half-Cauchy. A parameter's own bounds always cut off its prior this way.
+
+Most distributions you'd want are available, spelled the way R spells
+them when R and Stan agree, and in camel case otherwise.
+:::
+
+## The normal shorthand is centered on the estimate, and its number is a variance
+
+:::: columns
+::: {.column width="50%"}
+::: codemid
+```r
+prior(tcl) ~ 0.04
+# same as
+prior(tcl) ~ dnorm(1, 0.2)
+
+# correlated, like an omega block
+prior(tcl, tv) ~ c(0.04,
+                   0.01, 0.02)
+
+# piping into an existing model
+one.cmt |>
+  ini(prior(tv) ~ dnorm(3.45, 0.1))
+```
+:::
+:::
+::: {.column width="50%"}
+::: midtable
+`rxUiPriors(one.cmt)`
+
+| name | prior |
+|:-----|:------|
+| tka | `dnorm(0.45, 0.2)` |
+| tcl | `dnorm(1, 0.2)` |
+| add.sd | `dcauchy(0, 2.5)` |
+:::
+
+::: {.smallnote}
+When piping, use the `prior()` spelling: a bare `tka ~ 0.1` piped into `ini()` changes the estimate
+:::
+:::
+::::
+
+::: {.notes}
+Normal priors are so common that there is a shorthand. Give the
+parameter a single number, and it gets a normal prior centered on its
+own initial estimate, with that number as the variance. So a variance
+of point zero four is a standard deviation of point two.
+
+Like a variability block, the shorthand can be correlated.
+
+You can see what a model carries with the function that lists its
+priors. The shorthand is stored as the normal distribution it stands
+for.
+
+And the simplest way to add priors to a model you already have is to
+pipe them in.
+:::
+
+## A prior on a variability comes in two forms, and a model uses one
+
+:::: columns
+::: {.column width="50%"}
+**Degrees of freedom on a block**
+
+::: codemid
+```r
+eta.cl + eta.v ~ c(0.1,
+                   0.01, 0.2)
+prior(eta.cl, eta.v) ~ invWishart(20)
+```
+:::
+
+an inverse Wishart centered on the block's own omega, as in NONMEM's `$PRIOR NWPRI`
+:::
+::: {.column width="50%"}
+**A normal prior on the omega itself**
+
+::: codemid
+```r
+eta.cl ~ 0.3
+om.eta.cl ~ 0.01
+```
+:::
+
+`om.` names the omega element, as in Monolix MAP estimation and NONMEM's `$PRIOR TNPRI`
+:::
+::::
+
+::: rule
+:::
+
+Giving both forms in one model is an error: they are alternatives, not additions.
+
+::: {.notes}
+A prior on a between-subject variability comes in two forms.
+
+The first gives degrees of freedom to a whole block. That's an inverse
+Wishart centered on the block's own value, the way NONMEM does it.
+More degrees of freedom means a tighter prior.
+
+The second puts a normal prior directly on the variance. The om-dot
+prefix names the variance itself, so the shorthand has something to put
+on the left of the tilde.
+
+These are two different ways of saying the same kind of thing, so a
+model can use one or the other, but not both.
+:::
+
+## 2. Borrowing from an earlier study {.sectionbreak}
+
+![](images/sec-2-borrow.jpg){.nostretch fig-alt="Illustration: Matt carries a glowing book from a full old bookshelf to fill a gap in a sparse new one"}
+
+::: {.notes}
+Next, an example of why you'd want one.
+:::
+
+## Sampling from 3 hours on misses absorption
+
+![](images/fig-data.png){.plot .nostretch fig-alt="Theophylline concentrations against time for 12 subjects. Samples before 3 hours, in a shaded region labeled absorption not sampled, are grayed out; the 72 samples from 3 hours on are kept"}
+
+::: {.smallnote}
+Theophylline: 132 samples in all, 72 kept
+:::
+
+::: {.notes}
+I'll use the theophylline data. To make a sparse study, I keep only the
+samples taken three hours or more after the dose. That leaves seventy
+two of the hundred and thirty two.
+
+By three hours, absorption is mostly over. So this study says a lot
+about clearance and volume, and very little about how fast the drug is
+absorbed.
+
+The full data set stands in for an earlier study that we can borrow
+from.
+:::
+
+## Without a prior, the absorption variability collapses; with one, it stays near the earlier study
+
+![](images/fig-three.png){.plot .nostretch fig-alt="Left: the typical log absorption rate with 95 percent intervals. Full data 0.47, sparse without a prior 0.07, sparse with a prior 0.66, the last within one prior standard deviation of 0.47. Right: the absorption variability is 0.403 with full data, collapses to 0.006 in the sparse fit, and is 0.348 with the prior"}
+
+::: {.smallnote}
+Prior from the full fit: `prior(tka) ~ dnorm(0.47, 0.2)` and `prior(eta.ka) ~ invWishart(20)` with `eta.ka ~ 0.4`
+:::
+
+::: {.notes}
+Here are three fits of the same one-compartment model.
+
+With all the data, the typical absorption rate on the log scale is
+about point four seven, and its variability is about point four.
+
+With the sparse data and no prior, the absorption rate drifts down to
+point zero seven. And the variability collapses to almost nothing. The
+sparse data can't tell a slow absorber from a fast one, so the fit
+lets the variability go to zero.
+
+Now I add what the full study taught us: a normal prior on the
+absorption rate, from the full fit's estimate and standard error, and
+an inverse Wishart on its variability, centered on the full fit's
+value with twenty degrees of freedom.
+
+The absorption rate is now within one prior standard deviation of the
+earlier study, and the variability stays close to it instead of
+collapsing. Clearance and volume, which the sparse data measure well,
+barely move. That's what a prior is for.
+:::
+
+## 3. What each estimation method does with a prior {.sectionbreak}
+
+![](images/sec-3-methods.jpg){.nostretch fig-alt="Illustration: Matt sets the same small counterweight on each of six different brass scales lined up on a table"}
+
+::: {.notes}
+So what do the estimation methods actually do with a prior?
+:::
+
+## A prior adds one term to the objective, so the estimate is the posterior mode
+
+```{=html}
+<svg class="dg" viewBox="0 0 1000 400" role="img"
+     aria-label="The objective is minus two log likelihood of the data plus minus two log prior density of the parameters. Minimizing the sum with the same optimizer gives the posterior mode instead of the maximum likelihood estimate.">
+  <rect x="40" y="60" width="330" height="130" rx="10" fill="#eef3f9" stroke="#1f497d" stroke-width="2"/>
+  <text class="big blue" x="205" y="115" text-anchor="middle">−2 log L(θ, Ω | data)</text>
+  <text class="t" x="205" y="155" text-anchor="middle">what the data say</text>
+
+  <text class="big" x="410" y="135" text-anchor="middle">+</text>
+
+  <rect x="450" y="60" width="330" height="130" rx="10" fill="#fbeeee" stroke="#b40000" stroke-width="2"/>
+  <text class="big red" x="615" y="115" text-anchor="middle">−2 log p(θ, Ω)</text>
+  <text class="t" x="615" y="155" text-anchor="middle">what was known before</text>
+
+  <text class="big" x="820" y="135" text-anchor="middle">=</text>
+  <rect x="850" y="60" width="130" height="130" rx="10" fill="#ffffff" stroke="#0f243e" stroke-width="2"/>
+  <text class="lab" x="915" y="120" text-anchor="middle">objective</text>
+
+  <line x1="915" y1="200" x2="915" y2="250" stroke="#1f497d" stroke-width="3"/>
+  <path d="M905,240 L915,258 L925,240 z" fill="#1f497d"/>
+  <text class="t" x="500" y="300" text-anchor="middle">the same optimizer minimizes it, so the estimate is the mode of the posterior</text>
+  <text class="t" x="500" y="335" text-anchor="middle">(NONMEM's <tspan class="mono">$PRIOR</tspan> does the same)</text>
+</svg>
+```
+
+::: {.notes}
+For every method that accepts a prior, the objective gets one extra
+term.
+
+The first part is what the data say: minus two times the log
+likelihood. The second part is what was known before: minus two times
+the log of the prior density at the current parameters.
+
+The same optimizer minimizes the sum. So instead of the maximum
+likelihood estimate, you get the mode of the posterior. That's what
+NONMEM does with its prior records too.
+:::
+
+## The linearized, Laplace, quadrature and importance-sampling methods all accept priors
+
+::: midtable
+| Method | Prior support | How it is used |
+|:-------|:--------------|:---------------|
+| `focei`, `foce`, `focep`, `fo`, `foi`, `mfoce*`, `ifoce*` | yes | added to the objective |
+| `laplace`, `agq` (and variants) | yes | same shared objective |
+| `imp`, `impmap`, `qrpem` | yes | folded into each EM M-step |
+| `posthoc` | n/a | population parameters are fixed |
+| `saem`, `nlme` | not yet | refused with an error ([nlmixr2est#1988](https://github.com/nlmixr2/nlmixr2est/issues/1988)) |
+| `nonmem` (babelmixr2) | normal, `invWishart()` | written as `$PRIOR NWPRI` |
+| `monolix` (babelmixr2) | normal on population parameters (not residual error) | Monolix MAP estimation |
+:::
+
+::: {.notes}
+Here's what each method does.
+
+All of the first-order conditional methods add the prior to the
+objective. The Laplace and adaptive quadrature methods share that same
+objective. The importance sampling methods fold the prior into each of
+their update steps.
+
+The post hoc method fixes the population parameters, so there's nothing
+for a prior to do.
+
+The stochastic approximation method and the nonlinear mixed effects
+method from the nlme package don't use priors yet, and refuse a model
+that has them.
+
+And through babelmixr2, priors are written out for NONMEM and for
+Monolix.
+:::
+
+## Six methods agree on clearance and volume, and differ most on absorption
+
+![](images/fig-methods.png){.plot .nostretch fig-alt="Estimates of tcl, tv, tka and the absorption variability for focei, foce, laplace, agq, imp and impmap on axes of equal width: tcl and tv line up; tka ranges from 0.48 to 0.66; the absorption variability stays between 0.33 and 0.36 for all six"}
+
+::: {.notes}
+Here's the same prior model fit six different ways, each axis the same
+width.
+
+Clearance and volume line up. The absorption rate varies the most,
+because the sparse data barely inform it, so each method's
+approximation to the likelihood shows up there first.
+
+But every method keeps the absorption variability near the prior,
+instead of letting it collapse.
+:::
+
+## SAEM and nlme refuse a prior rather than ignore it
+
+::: codemid
+```r
+nlmixr2(withPrior, sparse, "saem")
+```
+```
+Error:
+! '.ui' specifies prior distribution(s) on 'tka', 'eta.ka', which this
+  estimation method cannot use with est="saem"
+```
+:::
+
+::: rule
+:::
+
+- The check is in `nlmixr2Est()` itself, so a method added later can't forget it
+- A method declares what it supports: `attr(nlmixr2Est.myMethod, "nlmixr2Priors") <- "general"`
+- Prior support for SAEM: [nlmixr2est#1988](https://github.com/nlmixr2/nlmixr2est/issues/1988)
+
+::: {.notes}
+A method that can't use a prior stops with an error that names the
+parameters, instead of fitting the model as if the prior weren't there.
+
+That check happens in one place for every method, so a method added
+later can't forget to do it. Each method declares what kind of priors
+it supports, and anything else is refused.
+
+Support for the stochastic approximation method is on the list.
+:::
+
+## 4. Omega conventions, and reading the fit {.sectionbreak}
+
+![](images/sec-4-reading.jpg){.nostretch fig-alt="Illustration: Matt holds a map up to two lenses; the navy lens shows a broad gentle hill and the terracotta lens shows a single sharp spike"}
+
+::: {.notes}
+Finally, priors on variabilities, and how to read a fit that has
+priors.
+:::
+
+## The same invWishart(20) line can mean two very different priors
+
+![](images/fig-iw.png){.plot .nostretch fig-alt="Two prior densities for the absorption variability from the same invWishart(20) line with omega 0.4. Top, NONMEM's form, centered near 0.4. Bottom, the scale-matrix form, a narrow spike near 0.018"}
+
+::: {.smallnote}
+NONMEM form (`"nwpri"`): centered on the omega in `ini()`. Scale-matrix form (`"general"`, as in Stan's `inv_wishart()`): the omega is the scale $\Psi$, and the mode is $\Psi/(\nu + p + 1) = 0.4/22$
+:::
+
+::: {.notes}
+A normal prior on a typical value means the same thing everywhere. A
+prior on a variability doesn't.
+
+The inverse Wishart can be written several ways. In pharmacometrics, the
+one most people know is NONMEM's, on top: the prior is centered on the
+variance you give it.
+
+The other common form, from the statistics literature and the one Stan
+uses, treats that same number as a scale matrix. There, twenty degrees
+of freedom on a scale of point four puts the peak at point four divided
+by twenty two, about point zero one eight.
+
+Same line in the model, two very different priors.
+:::
+
+## One Cauchy prior switches the model to the scale-matrix form
+
+:::: columns
+::: {.column width="55%"}
+::: codemid
+```r
+withCauchy <- withPrior |>
+  ini(prior(add.sd) ~ dcauchy(0, 1))
+```
+:::
+
+::: bigtable
+| prior form | omega of eta.ka |
+|:-----------|----------------:|
+| NONMEM (`nwpri`) | 0.348 |
+| scale matrix (`general`) | **0.018** |
+:::
+:::
+::: {.column width="45%"}
+`priorMethod = "auto"` reads the form from the model:
+
+- `invWishart()` → `"nwpri"`
+- `om.` normal prior → `"tnpri"`
+- any Cauchy → `"general"`
+
+Other non-normal priors next to an `invWishart()`: set `priorMethod = "general"` yourself
+:::
+::::
+
+::: {.notes}
+nlmixr2 picks the form from what the model wrote. An inverse Wishart
+means NONMEM's form. A normal prior on a variance means the joint
+normal form. And a Cauchy prior anywhere means the general form,
+because NONMEM's form has no Cauchy.
+
+So watch what happens when I add a half-Cauchy prior on the residual
+error. The model switches to the general form, the inverse Wishart is
+now read as a scale matrix, and the absorption variability collapses
+again, to point zero one eight.
+
+The model didn't change. Only the way the inverse Wishart was read did.
+If you're matching a NONMEM analysis, stick to normal priors and
+inverse Wisharts.
+:::
+
+## The objective includes the prior, so it can't be compared with a fit without one
+
+::: bigtable
+| fit | objective |
+|:----|----------:|
+| sparse, no prior | −57.4 |
+| sparse + prior, NONMEM form | −97.8 |
+| sparse + prior, scale-matrix form | −64.1 |
+:::
+
+::: rule
+:::
+
+- $-2\log p(\theta, \Omega)$ is included with all its constants
+- A tight prior has density above 1, so its term is *negative*
+- These differences are **not** likelihood-ratio tests: compare fits that carry the same priors
+
+::: {.notes}
+Because the objective now includes the prior, it isn't a likelihood
+anymore.
+
+The prior's density goes in with all of its constants. A tight prior
+has a density above one, so its log is positive, its term is negative,
+and the objective can drop well below the same model without priors.
+
+So these three numbers can't be compared with each other, and their
+differences aren't likelihood ratio tests. Compare fits that carry the
+same priors.
+:::
+
+## Use the Hessian for standard errors: the sandwich leaves the prior out
+
+:::: columns
+::: {.column width="50%"}
+::: bigtable
+| | `"r,s"` | `"r"` |
+|:--|--:|--:|
+| tka | **0.041** | 0.173 |
+| tcl | 0.090 | 0.088 |
+| tv | 0.051 | 0.045 |
+| add.sd | 0.035 | 0.032 |
+:::
+
+::: {.smallnote}
+Standard errors of the sparse fit with a prior; the prior sd on tka is 0.2
+:::
+:::
+::: {.column width="50%"}
+- `"r"`: the inverse curvature of the prior-inclusive objective, the Laplace approximation to the posterior
+- `"r,s"`: the middle matrix comes from the subjects' data only, so the prior's information is missing
+- Use `covMethod = "r"` for a fit with priors ([nlmixr2est#1989](https://github.com/nlmixr2/nlmixr2est/issues/1989))
+:::
+::::
+
+::: {.notes}
+And for standard errors, use the inverse of the curvature, not the
+sandwich.
+
+With a prior, the curvature of the objective includes the prior, and
+its inverse is the usual approximation to the posterior's spread.
+
+The sandwich builds its middle piece from the subjects' data only, so
+it leaves the prior out. Where the prior is doing the work, like the
+absorption rate here, it reports a standard error far tighter than the
+prior itself. Point zero four, when the prior's standard deviation is
+point two.
+
+Where the data are strong, like clearance and volume, the two agree.
+:::
+
+## Priors are one line in ini(), and the fit tells you if a method can't use them
+
+:::: columns
+::: {.column width="55%"}
+- Write `prior(x) ~ dist(...)`, or the shorthand `prior(x) ~ variance`
+- For omegas: `invWishart(nu)` or `om.eta ~ variance`
+- The linearized, Laplace, quadrature and importance-sampling methods give posterior-mode estimates
+- Check which omega form your fit used, especially after adding a Cauchy prior
+- Don't compare the objective with a fit without priors; use `covMethod = "r"`
+
+::: rule
+:::
+:::
+::: {.column width="45%" .checks}
+- Sparse data borrow from an earlier study
+- Six methods agree where the data are strong
+- A prior is never ignored without telling you
+:::
+::::
+
+::: {.notes}
+So, to sum up.
+
+A prior is one line in the model, next to the parameter it describes,
+and there's a shorthand for normal priors. Variabilities get either an
+inverse Wishart or a normal prior on the variance.
+
+The first-order, Laplace, quadrature and importance sampling methods
+all use priors, and give the mode of the posterior. Methods that can't
+use them yet stop with an error.
+
+Check which form your inverse Wishart was read in, especially after
+adding a Cauchy prior. And remember that the objective includes the
+prior, and that the inverse curvature gives the standard errors.
+:::
+
+## Thank you {.thanks}
+
+::: {.credit}
+Section illustrations are Gemini-generated artwork, drawn from a photo of Matthew Fidler
+:::
+
+::: {.notes}
+Thank you.
+:::
