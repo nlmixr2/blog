@@ -174,6 +174,7 @@ SAY = [
     (r"\brxode2\b",          "RXODE2"),
     (r"\bn1qn1\b",           "N one Q N one"),
     (r"\bnlminb\b",          "N-L-M-I-N-B"),
+    (r"\bnlme\b",            "N-L-M-E"),       # letters; measured 2026-12-14
     (r"L-BFGS-B3c|\blbfgsb3c\b", "L B F G S B three C"),
     (r"\bDOP853\b",          "D-O-P 853"),       # letters, not "dop"
     (r"\bOctave\b",          "Ock-tayve"),       # GNU Octave: long a
@@ -398,19 +399,28 @@ def refine_bounds(full, slides, bounds, key):
 
     out, cursor = list(bounds), 0
     for k in range(1, len(slides)):
-        want = [norm(x) for x in slides[k]["say"].split()[:3] if norm(x)]
+        want = [norm(x) for x in slides[k]["say"].split()[:5] if norm(x)]
         if len(want) < 2:
             continue
         best, bd = None, 12.0            # only look near the existing estimate
-        for j in range(cursor, len(heard) - len(want)):
-            if heard[j] != want[0]:
+        # Scribe can drop a short first word ("A method that" -> "Method
+        # that"); three opening words then matched "a method added" later in
+        # the same slide.  Match five words, allowing the first to be missing.
+        for skip in (0, 1):
+            seq = want[skip:]
+            if len(seq) < 2:
                 continue
-            hits = sum(1 for a, b in zip(heard[j:j + len(want)], want) if a == b)
-            if hits < max(2, len(want) - 1):
-                continue
-            d = abs(words[j]["start"] - bounds[k])
-            if d < bd:
-                best, bd = j, d
+            for j in range(cursor, len(heard) - len(seq)):
+                if heard[j] != seq[0]:
+                    continue
+                hits = sum(1 for a, b in zip(heard[j:j + len(seq)], seq) if a == b)
+                if hits < max(2, len(seq) - 1):
+                    continue
+                d = abs(words[j]["start"] - bounds[k])
+                if d < bd:
+                    best, bd = j, d
+            if best is not None:
+                break
         if best is not None:
             out[k] = max(out[k - 1] + 0.30, words[best]["start"] - 0.18)
             cursor = best
