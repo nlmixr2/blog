@@ -21,6 +21,16 @@ theme_set(theme_bw())
 rxSetProgressBar(FALSE)
 ```
 
+<div style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;max-width:100%;">
+<iframe src="https://youtube.com/embed/xdn_SQHSrZc"
+        title="Priors in nlmixr2"
+        style="position:absolute;top:0;left:0;width:100%;height:100%;border:0;"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+        allowfullscreen></iframe>
+</div>
+
+[Watch on YouTube](https://youtu.be/xdn_SQHSrZc)
+
 ### Why priors in a "frequentist" tool?
 
 Most population PK/PD fits don't use priors, but there is a common
