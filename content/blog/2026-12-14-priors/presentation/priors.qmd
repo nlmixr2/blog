@@ -521,9 +521,9 @@ Other non-normal priors next to an `invWishart()`: set `priorMethod = "general"`
 
 ::: {.notes}
 nlmixr2 picks the form from what the model wrote. An inverse Wishart
-means NONMEM's form. A normal prior on a variance means the joint
+means the centered form. A normal prior on a variance means the joint
 normal form. And a Cauchy prior anywhere means the general form,
-because NONMEM's form has no Cauchy.
+because the centered form has no Cauchy.
 
 So watch what happens when I add a half-Cauchy prior on the residual
 error. The model switches to the general form, the inverse Wishart is
@@ -531,8 +531,8 @@ now read as a scale matrix, and the absorption variability collapses
 again, to point zero one eight.
 
 The model didn't change. Only the way the inverse Wishart was read did.
-If you're matching a NONMEM analysis, stick to normal priors and
-inverse Wisharts.
+To keep the centered form, stick to normal priors and inverse
+Wisharts.
 :::
 
 ## The objective includes the prior, so it can't be compared with a fit without one
