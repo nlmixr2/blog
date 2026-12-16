@@ -48,8 +48,10 @@ TAG    = ""
 # and "rushed and nervous" was the complaint on the deck that ran at it.
 # Still flat? raise style toward 0.8 before touching speed.  Over-animated?
 # stability back to 0.35 with style near 0.65.
-VOICE_SETTINGS = {"stability": 0.22, "similarity_boost": 0.75,
-                  "style": 0.82, "use_speaker_boost": True,
+# 2026-12-16: the 0.22/0.75/0.82 take sounded robotic; of three slide-8 A/B
+# samples the user picked stability 0.15, similarity 0.65, style 0.95.
+VOICE_SETTINGS = {"stability": 0.15, "similarity_boost": 0.65,
+                  "style": 0.95, "use_speaker_boost": True,
                   # Pace is controlled HERE and nowhere else: per-word re-timing
                   # in post (TERM_* below) made the read sound processed AND
                   # mispronounced FOCEI, so it is off.
