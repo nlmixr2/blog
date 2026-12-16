@@ -1,0 +1,200 @@
+---
+title: "2026: the year AI joined the nlmixr2 team"
+subtitle: "Two years of pull requests, issues and commits, and what changed in March"
+author: Matthew Fidler
+date: '2026-12-31'
+slug: []
+categories: [nlmixr2, rxode2]
+tags: [AI]
+draft: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.width = 8, fig.height = 6.5, dpi = 150)
+library(ggplot2)
+m <- read.delim("data/github-metrics.tsv")
+m$date <- as.Date(paste0(m$month, "-01"))
+m$year <- substr(m$month, 1, 4)
+aiStart <- as.Date("2026-03-01")
+```
+
+<!-- DRAFT: sections marked "Matt:" are placeholders for your own thoughts. -->
+
+As 2026 closes, I want to look back at something that changed how
+nlmixr2 is built. This year, AI coding assistants went from something
+I had tried to something used every day across the nlmixr2 ecosystem.
+You can see it clearly in the GitHub record.
+
+> **Matt:** *Your opening: why you started using AI, what you
+> expected, and what surprised you.*
+
+## The numbers
+
+These counts come from GitHub search across every repository in the
+[nlmixr2 organization](https://github.com/nlmixr2). The commit counts
+leave out this blog's own repository, so posts and videos don't inflate
+them. December 2026 runs only to the 16th.
+
+```{r totals}
+yr <- aggregate(cbind(prs, issues, commits_noblog) ~ year, data = m, sum)
+names(yr) <- c("Year", "Pull requests", "Issues opened", "Commits")
+yr$Year[yr$Year == "2026"] <- "2026 (to Dec 16)"
+knitr::kable(yr, format.args = list(big.mark = ","))
+```
+
+Compared with 2025, 2026 had about **15 times as many pull requests**,
+**15 times as many commits**, and **5 times as many issues**. If
+anything, 2025 was a bit quieter than 2024. The jump is new.
+
+```{r monthly, fig.cap = "Monthly activity in the nlmixr2 GitHub organization. The dashed line marks March 1, 2026 (UTC), when the first CLAUDE.md file was added (in rxode2). December 2026 runs only to the 16th."}
+long <- rbind(
+  data.frame(date = m$date, what = "Pull requests opened", n = m$prs),
+  data.frame(date = m$date, what = "Issues opened", n = m$issues),
+  data.frame(date = m$date, what = "Commits (default branches)", n = m$commits_noblog))
+long$what <- factor(long$what, levels = unique(long$what))
+ggplot(long, aes(date, n)) +
+  geom_vline(xintercept = aiStart, linetype = "dashed", color = "gray50") +
+  geom_col(fill = "#1f3a68", width = 25) +
+  facet_wrap(~what, ncol = 1, scales = "free_y") +
+  scale_x_date(date_breaks = "3 months", date_labels = "%b\n%Y", expand = c(0.01, 0)) +
+  scale_y_continuous(labels = scales::label_comma()) +
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 12) +
+  theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
+        strip.text = element_text(face = "bold", hjust = 0))
+```
+
+```{r featured, include=FALSE}
+ggsave("featured.png", last_plot(), width = 8, height = 6.5, dpi = 150, bg = "white")
+```
+
+## When it started
+
+Before 2026, development had a familiar rhythm. A busy month, usually
+around a CRAN release, meant around 40 to 50 pull requests and a few
+hundred commits. Most months were well below that.
+
+The first sign of AI in the record is **March 1, 2026** (UTC; the
+evening of February 28 in the US). That day a
+`CLAUDE.md` file was added to `rxode2`. It tells
+[Claude Code](https://claude.com/claude-code) how the package is
+built and tested. The same day the first Claude co-authored commits
+appeared, adding support for state variables in `f()`, `rate()` and
+`dur()` expressions.
+
+Within a month the pull request count went from 23 to 181. It has
+never returned to pre-April levels.
+
+> **Matt:** *What was the first task you gave it, and why `rxode2`?*
+
+The agent instructions then spread through the ecosystem, one
+repository at a time:
+
+| First agent instructions | Repository |
+|---|---|
+| March 1 | `rxode2` |
+| March 17 | `nlmixr2shiny` |
+| April 18 | `nlmixr2lib` |
+| May 1 | `nlmixr2est` |
+| May 8 | `rxode2` (GitHub Copilot instructions too) |
+| May 25 | `nlmixr2llm` |
+| June 26 | `nlmixr2est` (GitHub Copilot instructions) |
+| July 18 | `nlmixr2` |
+| July 20 | `nonmem2rx` |
+| August 11 | `monolix2rx` |
+| August 19 | `nlmixr2bayes` |
+| September 2 | `lotri` |
+| September 4 | `nlmixr2extra` |
+| September 14 | `rxode2lincmt` |
+| October 14 | `babelmixr2`, `nlmixr2plot`, `nlmixr2save` |
+
+Organization-wide commits doubled again in May, from 791 to over
+1,600, as more repositories came on board.
+
+```{r share, fig.height = 3.2, fig.cap = "Share of default-branch commits each month with a Claude co-author trailer. This is a lower bound: not every AI-assisted commit carries the trailer."}
+s <- subset(m, date >= aiStart)
+s$share <- s$ai_commit_coauthor / s$commits
+ggplot(s, aes(date, share)) +
+  geom_col(fill = "#c8102e", width = 25) +
+  scale_y_continuous(labels = scales::label_percent(), limits = c(0, 1)) +
+  scale_x_date(date_breaks = "1 month", date_labels = "%b", expand = c(0.01, 0)) +
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 12) +
+  theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank())
+```
+
+The share peaks at about two thirds in July, then drops to around a
+third, with a rebound in October. That doesn't mean AI use dropped:
+commit counts stayed high, and pull requests whose description says
+they were made with Claude Code kept rising (291 in October, 471 in
+November, 567 in the first half of December). Many AI-assisted
+commits simply stopped carrying the co-author trailer, so read this
+chart as a floor.
+
+> **Matt:** *Confirm the reason for the drop after July.*
+
+## What changed
+
+Looking at the record, here is my read of what happened.
+
+**More work goes through pull requests.** With an assistant, it's
+cheap to make a change on a branch, open a pull request, and let
+continuous integration check it before it's merged.
+
+> **Matt:** *Does this match how your workflow changed? (Commits per
+> pull request stayed about the same, roughly 10, so the pull requests
+> didn't get smaller on average.)*
+
+**Many more issues, from testing the software in real use.** Issues
+rose more slowly than pull requests at first, then jumped in August
+(210) and again in November and December (300+). In November, nearly
+all were opened by people on the team, not by bots. Many came from writing
+this blog: a post that works through a real model is a hard test of
+the software. When something didn't work, it became an issue.
+
+> **Matt:** *Is this right? Were the August and November issue spikes
+> driven by blog posts, by systematic testing, or something else?*
+
+**New packages.** Over a dozen new repositories joined the
+organization in 2026, including `nlmixr2scm`, `nlmixr2sir`,
+`nlmixr2llm`, `nlmixr2bayes`, `nlmixr2nn`, `rxode2lincmt`,
+`nlmixr2spline` and `nlmixr2log`, plus papers, benchmarks and course
+material.
+
+**More contributors doing more.** The growth is not only from me. In
+November 2026, Bill Denney and Hidde van de Beek opened 68 and 81 pull
+requests. In a typical month in 2025, the whole organization opened
+about 15.
+
+> **Matt:** *Your view on what AI changed for outside contributors.*
+
+## What didn't change
+
+More commits are not the same as better software. Each change still
+has to pass the package tests and CRAN checks, and a person still
+decides what gets merged. Models still have to reproduce published
+results. AI made the typing cheaper. The judgment about what
+pharmacometricians need, and whether an answer is right, is still
+ours.
+
+> **Matt:** *Where AI helped most, where it fell short, and what you
+> still always do yourself.*
+
+## Looking ahead to 2027
+
+> **Matt:** *Plans for 2027.*
+
+Happy New Year from the nlmixr2 team!
+
+## How these numbers were counted
+
+All counts come from the GitHub search API for `org:nlmixr2`, by month
+of creation (pull requests and issues) or commit date (commits).
+Commit search covers default branches only, so commits on unmerged
+branches don't count, and a squash merge counts once. "AI start" uses two
+markers: the date an agent instruction file (`CLAUDE.md`, `AGENTS.md`
+or `.github/copilot-instructions.md`) first appeared in each
+repository, and commits with a `Co-Authored-By: Claude` trailer. The
+script and the raw monthly table are in the
+[post's `data` folder](https://github.com/nlmixr2/blog/tree/main/content/blog/2026-12-31-ai-in-nlmixr2/data).
