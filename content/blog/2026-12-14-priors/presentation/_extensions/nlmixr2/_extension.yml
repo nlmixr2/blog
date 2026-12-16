@@ -30,3 +30,7 @@ contributes:
       code-block-height: 650px
       link-external-newwindow: true
       fig-align: center
+      # every [nlmixr2]{.nlmixr} becomes navy "nlmix" + red "r" and superscript 2,
+      # like the logo
+      filters:
+        - nlmixr2-wordmark.lua

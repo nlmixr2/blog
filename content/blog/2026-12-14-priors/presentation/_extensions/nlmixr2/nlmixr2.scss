@@ -158,7 +158,8 @@ $callout-color-warning: $nlmixr2-accent4 !default;
 
 // -------------------------------------------------------------- headings --
 // Slide titles are left aligned, bold and red; the wordmark inside them is
-// navy (use [nlmixr2]{.nlmixr} in your markdown).
+// navy "nlmix" + red "r2", like the logo (write [nlmixr2]{.nlmixr}; the
+// nlmixr2-wordmark.lua filter does the split).
 .reveal h1,
 .reveal h2,
 .reveal h3,
@@ -486,9 +487,9 @@ body.reveal-viewport:has(section.thanks.present)::after {
 }
 
 // ------------------------------------------------------- helper classes --
-// Inline colour helpers.  The deck writes the wordmark inside red titles as
-// navy "nlmixr" plus a superscript 2, which in markdown is
-// `[nlmixr]{.nlmixr}[^2^]{.nlmixr}` -- or just `[nlmixr2]{.nlmixr}`.
+// Inline colour helpers.  Write the wordmark as `[nlmixr2]{.nlmixr}`; the
+// nlmixr2-wordmark.lua filter splits it into navy "nlmix" (.nlmixr) and a
+// red "r" + superscript 2 (.red), like the logo.
 .nlmixr,
 .blue {
   color: $nlmixr2-blue;

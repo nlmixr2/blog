@@ -1,5 +1,5 @@
 ---
-title: "Priors in [nlmix]{.nlmixr}[r^2^]{.red}"
+title: "Priors in [nlmixr2]{.nlmixr}"
 subtitle: "Writing prior information into ini() and what each estimation method does with it"
 author: "Matthew Fidler"
 institute: "On behalf of the [nlmixr2]{.nlmixr} team"
