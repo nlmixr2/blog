@@ -1,0 +1,242 @@
+---
+title: "2026: the year AI joined the nlmixr2 team"
+subtitle: "Two years of pull requests, issues and commits, and what changed in March"
+author: Matthew Fidler
+date: '2026-12-31'
+slug: []
+categories: [nlmixr2, rxode2]
+tags: [AI]
+draft: true
+---
+
+
+
+<!-- DRAFT: sections marked "Matt:" are placeholders for your own thoughts. -->
+<p>As 2026 closes, I want to look back at something that changed how
+nlmixr2 is built. This year, AI coding assistants went from something
+I had tried to something used every day across the nlmixr2 ecosystem.
+You can see it clearly in the GitHub record.</p>
+<blockquote>
+<p><strong>Matt:</strong> <em>Your opening: why you started using AI, what you
+expected, and what surprised you.</em></p>
+</blockquote>
+<div id="the-numbers" class="section level2">
+<h2>The numbers</h2>
+<p>These counts come from GitHub search across every repository in the
+<a href="https://github.com/nlmixr2">nlmixr2 organization</a>. The commit counts
+leave out this blog’s own repository, so posts and videos don’t inflate
+them. December 2026 runs only to the 16th.</p>
+<table>
+<thead>
+<tr class="header">
+<th align="left">Year</th>
+<th align="right">Pull requests</th>
+<th align="right">Issues opened</th>
+<th align="right">Commits</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">2024</td>
+<td align="right">252</td>
+<td align="right">268</td>
+<td align="right">2,206</td>
+</tr>
+<tr class="even">
+<td align="left">2025</td>
+<td align="right">183</td>
+<td align="right">234</td>
+<td align="right">1,846</td>
+</tr>
+<tr class="odd">
+<td align="left">2026 (to Dec 16)</td>
+<td align="right">2,808</td>
+<td align="right">1,222</td>
+<td align="right">28,148</td>
+</tr>
+</tbody>
+</table>
+<p>Compared with 2025, 2026 had about <strong>15 times as many pull requests</strong>,
+<strong>15 times as many commits</strong>, and <strong>5 times as many issues</strong>. If
+anything, 2025 was a bit quieter than 2024. The jump is new.</p>
+<div class="figure"><span style="display:block;" id="fig:monthly"></span>
+<img src="{{< blogdown/postref >}}index_files/figure-html/monthly-1.png" alt="Monthly activity in the nlmixr2 GitHub organization. The dashed line marks March 1, 2026 (UTC), when the first CLAUDE.md file was added (in rxode2). December 2026 runs only to the 16th." width="1200" />
+<p class="caption">
+Figure 1: Monthly activity in the nlmixr2 GitHub organization. The dashed line marks March 1, 2026 (UTC), when the first CLAUDE.md file was added (in rxode2). December 2026 runs only to the 16th.
+</p>
+</div>
+</div>
+<div id="when-it-started" class="section level2">
+<h2>When it started</h2>
+<p>Before 2026, development had a familiar rhythm. A busy month, usually
+around a CRAN release, meant around 40 to 50 pull requests and a few
+hundred commits. Most months were well below that.</p>
+<p>The first sign of AI in the record is <strong>March 1, 2026</strong> (UTC; the
+evening of February 28 in the US). That day a
+<code>CLAUDE.md</code> file was added to <code>rxode2</code>. It tells
+<a href="https://claude.com/claude-code">Claude Code</a> how the package is
+built and tested. The same day the first Claude co-authored commits
+appeared, adding support for state variables in <code>f()</code>, <code>rate()</code> and
+<code>dur()</code> expressions.</p>
+<p>Within a month the pull request count went from 23 to 181. It has
+never returned to pre-April levels.</p>
+<blockquote>
+<p><strong>Matt:</strong> <em>What was the first task you gave it, and why <code>rxode2</code>?</em></p>
+</blockquote>
+<p>The agent instructions then spread through the ecosystem, one
+repository at a time:</p>
+<table>
+<thead>
+<tr class="header">
+<th>First agent instructions</th>
+<th>Repository</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>March 1</td>
+<td><code>rxode2</code></td>
+</tr>
+<tr class="even">
+<td>March 17</td>
+<td><code>nlmixr2shiny</code></td>
+</tr>
+<tr class="odd">
+<td>April 18</td>
+<td><code>nlmixr2lib</code></td>
+</tr>
+<tr class="even">
+<td>May 1</td>
+<td><code>nlmixr2est</code></td>
+</tr>
+<tr class="odd">
+<td>May 8</td>
+<td><code>rxode2</code> (GitHub Copilot instructions too)</td>
+</tr>
+<tr class="even">
+<td>May 25</td>
+<td><code>nlmixr2llm</code></td>
+</tr>
+<tr class="odd">
+<td>June 26</td>
+<td><code>nlmixr2est</code> (GitHub Copilot instructions)</td>
+</tr>
+<tr class="even">
+<td>July 18</td>
+<td><code>nlmixr2</code></td>
+</tr>
+<tr class="odd">
+<td>July 20</td>
+<td><code>nonmem2rx</code></td>
+</tr>
+<tr class="even">
+<td>August 11</td>
+<td><code>monolix2rx</code></td>
+</tr>
+<tr class="odd">
+<td>August 19</td>
+<td><code>nlmixr2bayes</code></td>
+</tr>
+<tr class="even">
+<td>September 2</td>
+<td><code>lotri</code></td>
+</tr>
+<tr class="odd">
+<td>September 4</td>
+<td><code>nlmixr2extra</code></td>
+</tr>
+<tr class="even">
+<td>September 14</td>
+<td><code>rxode2lincmt</code></td>
+</tr>
+<tr class="odd">
+<td>October 14</td>
+<td><code>babelmixr2</code>, <code>nlmixr2plot</code>, <code>nlmixr2save</code></td>
+</tr>
+</tbody>
+</table>
+<p>Organization-wide commits doubled again in May, from 791 to over
+1,600, as more repositories came on board.</p>
+<div class="figure"><span style="display:block;" id="fig:share"></span>
+<img src="{{< blogdown/postref >}}index_files/figure-html/share-1.png" alt="Share of default-branch commits each month with a Claude co-author trailer. This is a lower bound: not every AI-assisted commit carries the trailer." width="1200" />
+<p class="caption">
+Figure 2: Share of default-branch commits each month with a Claude co-author trailer. This is a lower bound: not every AI-assisted commit carries the trailer.
+</p>
+</div>
+<p>The share peaks at about two thirds in July, then drops to around a
+third, with a rebound in October. That doesn’t mean AI use dropped:
+commit counts stayed high, and pull requests whose description says
+they were made with Claude Code kept rising (291 in October, 471 in
+November, 567 in the first half of December). Many AI-assisted
+commits simply stopped carrying the co-author trailer, so read this
+chart as a floor.</p>
+<blockquote>
+<p><strong>Matt:</strong> <em>Confirm the reason for the drop after July.</em></p>
+</blockquote>
+</div>
+<div id="what-changed" class="section level2">
+<h2>What changed</h2>
+<p>Looking at the record, here is my read of what happened.</p>
+<p><strong>More work goes through pull requests.</strong> With an assistant, it’s
+cheap to make a change on a branch, open a pull request, and let
+continuous integration check it before it’s merged.</p>
+<blockquote>
+<p><strong>Matt:</strong> <em>Does this match how your workflow changed? (Commits per
+pull request stayed about the same, roughly 10, so the pull requests
+didn’t get smaller on average.)</em></p>
+</blockquote>
+<p><strong>Many more issues, from testing the software in real use.</strong> Issues
+rose more slowly than pull requests at first, then jumped in August
+(210) and again in November and December (300+). In November, nearly
+all were opened by people on the team, not by bots. Many came from writing
+this blog: a post that works through a real model is a hard test of
+the software. When something didn’t work, it became an issue.</p>
+<blockquote>
+<p><strong>Matt:</strong> <em>Is this right? Were the August and November issue spikes
+driven by blog posts, by systematic testing, or something else?</em></p>
+</blockquote>
+<p><strong>New packages.</strong> Over a dozen new repositories joined the
+organization in 2026, including <code>nlmixr2scm</code>, <code>nlmixr2sir</code>,
+<code>nlmixr2llm</code>, <code>nlmixr2bayes</code>, <code>nlmixr2nn</code>, <code>rxode2lincmt</code>,
+<code>nlmixr2spline</code> and <code>nlmixr2log</code>, plus papers, benchmarks and course
+material.</p>
+<p><strong>More contributors doing more.</strong> The growth is not only from me. In
+November 2026, Bill Denney and Hidde van de Beek opened 68 and 81 pull
+requests. In a typical month in 2025, the whole organization opened
+about 15.</p>
+<blockquote>
+<p><strong>Matt:</strong> <em>Your view on what AI changed for outside contributors.</em></p>
+</blockquote>
+</div>
+<div id="what-didnt-change" class="section level2">
+<h2>What didn’t change</h2>
+<p>More commits are not the same as better software. Each change still
+has to pass the package tests and CRAN checks, and a person still
+decides what gets merged. Models still have to reproduce published
+results. AI made the typing cheaper. The judgment about what
+pharmacometricians need, and whether an answer is right, is still
+ours.</p>
+<blockquote>
+<p><strong>Matt:</strong> <em>Where AI helped most, where it fell short, and what you
+still always do yourself.</em></p>
+</blockquote>
+</div>
+<div id="looking-ahead-to-2027" class="section level2">
+<h2>Looking ahead to 2027</h2>
+<blockquote>
+<p><strong>Matt:</strong> <em>Plans for 2027.</em></p>
+</blockquote>
+<p>Happy New Year from the nlmixr2 team!</p>
+</div>
+<div id="how-these-numbers-were-counted" class="section level2">
+<h2>How these numbers were counted</h2>
+<p>All counts come from the GitHub search API for <code>org:nlmixr2</code>, by month
+of creation (pull requests and issues) or commit date (commits).
+Commit search covers default branches only, so commits on unmerged
+branches don’t count, and a squash merge counts once. “AI start” uses two
+markers: the date an agent instruction file (<code>CLAUDE.md</code>, <code>AGENTS.md</code>
+or <code>.github/copilot-instructions.md</code>) first appeared in each
+repository, and commits with a <code>Co-Authored-By: Claude</code> trailer. The
+script and the raw monthly table are in the
+<a href="https://github.com/nlmixr2/blog/tree/main/content/blog/2026-12-31-ai-in-nlmixr2/data">post’s <code>data</code> folder</a>.</p>
+</div>
