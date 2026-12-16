@@ -175,6 +175,9 @@ SAY = [
     (r"\bn1qn1\b",           "N one Q N one"),
     (r"\bnlminb\b",          "N-L-M-I-N-B"),
     (r"\bnlme\b",            "N-L-M-E"),       # letters; measured 2026-12-14
+    (r"\bLaplace\b",         "La place"),      # not the French "plahss"; picked by ear 2026-12-16
+    (r"\bWisharts\b",        "Wish-arts"),     # "wish" + "art"; plain Wishart slipped in a take
+    (r"\bWishart\b",         "Wish-art"),
     (r"L-BFGS-B3c|\blbfgsb3c\b", "L B F G S B three C"),
     (r"\bDOP853\b",          "D-O-P 853"),       # letters, not "dop"
     (r"\bOctave\b",          "Ock-tayve"),       # GNU Octave: long a
@@ -422,7 +425,11 @@ def refine_bounds(full, slides, bounds, key):
             if best is not None:
                 break
         if best is not None:
-            out[k] = max(out[k - 1] + 0.30, words[best]["start"] - 0.18)
+            # Never reach back into the previous word: the clip opens another
+            # 0.10 s before this, and with no pause ("...want one. I'll use")
+            # the last word of the previous slide was heard in both clips.
+            floor = words[best - 1]["end"] + 0.12 if best > 0 else 0.0
+            out[k] = max(out[k - 1] + 0.30, words[best]["start"] - 0.18, floor)
             cursor = best
     moved = sum(1 for a, b in zip(bounds, out) if abs(a - b) > 0.05)
     print(f"  boundary refine: {moved} of {len(slides) - 1} moved onto the spoken word")

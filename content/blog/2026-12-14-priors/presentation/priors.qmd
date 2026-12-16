@@ -288,7 +288,7 @@ Theophylline: 132 samples in all, 72 kept
 :::
 
 ::: {.notes}
-I'll use the theophylline data. To make a sparse study, I keep only the
+I'll use the classic Theo data. To make a sparse study, I keep only the
 samples taken three hours or more after the dose. That leaves seventy
 two of the hundred and thirty two.
 
