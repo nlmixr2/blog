@@ -1,0 +1,4 @@
+"fit","objf"
+"Sparse, no prior",-57.4402008780025
+"Sparse + NWPRI prior",-97.8251309815118
+"Sparse + general prior",-64.086741032146

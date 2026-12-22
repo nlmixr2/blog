@@ -1,0 +1,567 @@
+---
+title: "Ordinal models in [nlmixr^2^]{.nlmixr}"
+subtitle: "Ocular itching after an allergen challenge, as a differential odds model"
+author: "Matthew Fidler"
+institute: "On behalf of the [nlmixr2]{.nlmixr} team"
+# The title slide is generated from the YAML, so a ::: {.notes} div cannot be
+# attached to it in markdown -- one placed before the first heading becomes a
+# separate blank slide.  reveal reads speaker notes from data-notes as well.
+title-slide-attributes:
+  data-notes: "Today we are going to talk about how to fit an ordinal model, using a published model of ocular itching after an allergen challenge."
+format:
+  nlmixr2-revealjs:
+    embed-resources: false
+    # MathJax stays enabled -- math is fine in the SLIDE BODIES.  Keep it OUT
+    # of the ::: {.notes} blocks: the notes are the spoken script.
+    include-in-header:
+      text: |
+        <style>
+        svg.dg {
+          display: block;
+          width: 100%;
+          height: auto;
+          max-height: 545px;
+          margin: 0.2em auto 0 auto;
+          font-family: "Calibri", "Carlito", "Segoe UI", sans-serif;
+        }
+        svg.dg text { fill: #0f243e; }
+        svg.dg .t   { font-size: 19px; }
+        svg.dg .lab { font-size: 19px; font-weight: 700; }
+        svg.dg .big { font-size: 24px; font-weight: 700; }
+        svg.dg .sm  { font-size: 15px; fill: #5a6b80; }
+        svg.dg .mono { font-family: "Courier New", "Liberation Mono", monospace; font-size: 17px; }
+        svg.dg .red  { fill: #b40000; }
+        svg.dg .blue { fill: #1f497d; }
+        svg.dg .grn  { fill: #4a7d18; }
+        svg.dg .wht  { fill: #ffffff; }
+
+        /* section-break slides: one captioned illustration */
+        .reveal section.sectionbreak img {
+          display: block; margin: 0.35em auto 0 auto;
+          max-height: 510px; max-width: 100%;
+          width: auto !important; height: auto !important;
+          object-fit: contain; border-radius: 6px;
+        }
+        /* evidence figures rendered by make-figures.R */
+        .reveal img.plot {
+          display: block; margin: 0.2em auto 0 auto;
+          max-height: 500px; max-width: 100%;
+          width: auto !important; height: auto !important;
+        }
+        /* outline slide: the section figures, captioned */
+        .reveal .figgrid {
+          display: grid; grid-template-columns: repeat(2, 1fr);
+          gap: 0.3em 0.9em; margin: 0.3em auto 0 auto; width: 72%;
+        }
+        .reveal .figgrid figure { margin: 0; }
+        .reveal .figgrid img {
+          width: 100%; display: block; border-radius: 4px;
+          aspect-ratio: 16 / 9; object-fit: cover;
+        }
+        .reveal .figgrid figcaption {
+          font-size: 0.5em; line-height: 1.2; margin-top: 0.15em;
+          color: #17375d;
+        }
+
+        /* Quarto's .columns is inline-block, so `gap` does nothing; pad
+           the columns instead. */
+        .reveal .columns > .column {
+          box-sizing: border-box;
+          padding: 0 0.7em;
+        }
+        .reveal .columns > .column:first-child { padding-left: 0; }
+        .reveal .columns > .column:last-child  { padding-right: 0; }
+
+        /* data tables: readable at distance */
+        .reveal .bigtable table { font-size: 24px; }
+        .reveal .bigtable th,
+        .reveal .bigtable td { padding: 0.3em 0.55em; }
+        .reveal .midtable table { font-size: 20px; }
+        .reveal .midtable th,
+        .reveal .midtable td { padding: 0.25em 0.45em; }
+
+        .reveal .codemid pre code {
+          font-size: 20px; line-height: 1.3;
+        }
+        .reveal .smallnote { font-size: 0.6em; color: #17375d; }
+        </style>
+---
+
+## This talk, in four pictures
+
+::: figgrid
+<figure>
+<img src="images/sec-scores.jpg" alt="">
+<figcaption><b>1.</b> Itching scores are ordered categories</figcaption>
+</figure>
+<figure>
+<img src="images/sec-model.jpg" alt="">
+<figcaption><b>2.</b> A differential odds model of olopatadine</figcaption>
+</figure>
+<figure>
+<img src="images/sec-fit.jpg" alt="">
+<figcaption><b>3.</b> Fitting it with focei and agq</figcaption>
+</figure>
+<figure>
+<img src="images/sec-check.jpg" alt="">
+<figcaption><b>4.</b> Checking the fit</figcaption>
+</figure>
+:::
+
+::: {.notes}
+There are four parts to this talk.
+
+First, why itching scores are ordered categories, and not a continuous
+measurement.
+
+Second, a differential odds model for an eye drop.
+
+Third, fitting it.
+
+And fourth, checking whether the fit describes the data.
+:::
+
+## 1. Itching scores are ordered categories {.sectionbreak}
+
+![](images/sec-scores.jpg){.nostretch fig-alt="Illustration: Matt holds an eye dropper above a staircase of nine steps that warm in color from sage to terracotta, a drop falling toward a large stylized eye"}
+
+::: {.notes}
+So let's start with the data.
+:::
+
+## An allergen challenge gives nine ordered itching scores at every visit
+
+```{=html}
+<svg class="dg" viewBox="0 0 1000 470" role="img"
+     aria-label="Top: the itching scale has nine scores from 0, no itching, to 4, incapacitating itch, in steps of one half. Bottom: a patient has a baseline challenge with no drop, then visits where a drop is followed by a challenge at 27 minutes, 16 hours or 24 hours. Itching is scored 3, 5 and 7 minutes after each challenge.">
+  <defs>
+    <marker id="b1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1f497d"/>
+    </marker>
+  </defs>
+  <text class="lab blue" x="20" y="38">the itching scale</text>
+  <g>
+    <rect x="20"  y="55" width="100" height="70" fill="#eef3f9" stroke="#1f497d"/>
+    <rect x="128" y="55" width="100" height="70" fill="#e4ecf5" stroke="#1f497d"/>
+    <rect x="236" y="55" width="100" height="70" fill="#dbe7d0" stroke="#1f497d"/>
+    <rect x="344" y="55" width="100" height="70" fill="#e9e6c4" stroke="#1f497d"/>
+    <rect x="452" y="55" width="100" height="70" fill="#f3e3b5" stroke="#1f497d"/>
+    <rect x="560" y="55" width="100" height="70" fill="#f6d6a6" stroke="#1f497d"/>
+    <rect x="668" y="55" width="100" height="70" fill="#f2c2a0" stroke="#1f497d"/>
+    <rect x="776" y="55" width="100" height="70" fill="#e8a596" stroke="#1f497d"/>
+    <rect x="884" y="55" width="100" height="70" fill="#d98585" stroke="#1f497d"/>
+  </g>
+  <g class="big" text-anchor="middle">
+    <text x="70" y="99">0</text><text x="178" y="99">0.5</text><text x="286" y="99">1</text>
+    <text x="394" y="99">1.5</text><text x="502" y="99">2</text><text x="610" y="99">2.5</text>
+    <text x="718" y="99">3</text><text x="826" y="99">3.5</text><text x="934" y="99">4</text>
+  </g>
+  <text class="sm" x="20" y="150">no itching</text>
+  <text class="sm" x="984" y="150" text-anchor="end">incapacitating itch</text>
+  <text class="t red" x="500" y="185" text-anchor="middle">ordered, but a step from 0 to 0.5 is not the same as one from 3.5 to 4</text>
+
+  <line x1="20" y1="215" x2="980" y2="215" stroke="#c8d3e0" stroke-width="2" stroke-dasharray="6 6"/>
+
+  <text class="lab blue" x="20" y="255">one patient's visits</text>
+  <rect x="20" y="280" width="200" height="80" rx="8" fill="#ffffff" stroke="#5a6b80" stroke-width="2"/>
+  <text class="lab" x="120" y="315" text-anchor="middle">baseline</text>
+  <text class="sm" x="120" y="340" text-anchor="middle">no drop</text>
+  <rect x="270" y="280" width="220" height="80" rx="8" fill="#eef3f9" stroke="#1f497d" stroke-width="2"/>
+  <text class="lab blue" x="380" y="315" text-anchor="middle">drop → 27 min</text>
+  <text class="sm" x="380" y="340" text-anchor="middle">onset</text>
+  <rect x="520" y="280" width="220" height="80" rx="8" fill="#eef3f9" stroke="#1f497d" stroke-width="2"/>
+  <text class="lab blue" x="630" y="315" text-anchor="middle">drop → 16 h</text>
+  <text class="sm" x="630" y="340" text-anchor="middle">duration</text>
+  <rect x="770" y="280" width="210" height="80" rx="8" fill="#eef3f9" stroke="#1f497d" stroke-width="2"/>
+  <text class="lab blue" x="875" y="315" text-anchor="middle">drop → 24 h</text>
+  <text class="sm" x="875" y="340" text-anchor="middle">duration</text>
+  <text class="t" x="500" y="410" text-anchor="middle">each challenge: itching scored 3, 5 and 7 minutes later</text>
+  <text class="t" x="500" y="445" text-anchor="middle">arms: vehicle, 0.1%, 0.2% and 0.7% olopatadine</text>
+</svg>
+```
+
+::: {.notes}
+The study tests an ocular antihistamine, sold as Pataday.
+
+In an allergen challenge, an allergen the patient is
+sensitive to is put directly in the eye. The patient then rates their
+itching from zero, no itching, to four, incapacitating itch, in steps
+of one half. That gives nine possible scores.
+
+These scores are ordered, but they are not a continuous measurement. A
+step from zero to one half is not necessarily the same as a step from
+three and a half to four. So instead of modeling the mean score, I
+model the probability of each score.
+
+Each patient has a baseline challenge with no treatment, then visits
+where an eye drop is followed by a challenge at twenty seven minutes,
+sixteen hours or twenty four hours. Itching is scored three, five and
+seven minutes after each challenge.
+:::
+
+## Each score's probability is the gap between two cumulative probabilities
+
+```{=html}
+<svg class="dg" viewBox="0 0 1000 470" role="img"
+     aria-label="A bar from 0 to 1 is cut at the cumulative probabilities of scoring at least 0.5, at least 1, and so on up to at least 4. Each cumulative probability is expit of a cumulative logit. The probability of each score is the gap between neighboring cuts, so it is always between 0 and 1 when the logits decrease.">
+  <text class="lab blue" x="20" y="38">model the logit of P(score ≥ s) for each cut s</text>
+  <rect x="80" y="70" width="840" height="70" fill="#eef3f9" stroke="#1f497d" stroke-width="2"/>
+  <rect x="80"  y="70" width="20"  height="70" fill="#eef3f9"/>
+  <rect x="100" y="70" width="20"  height="70" fill="#e4ecf5"/>
+  <rect x="120" y="70" width="70"  height="70" fill="#dbe7d0"/>
+  <rect x="190" y="70" width="90"  height="70" fill="#e9e6c4"/>
+  <rect x="280" y="70" width="140" height="70" fill="#f3e3b5"/>
+  <rect x="420" y="70" width="190" height="70" fill="#f6d6a6"/>
+  <rect x="610" y="70" width="230" height="70" fill="#f2c2a0"/>
+  <rect x="840" y="70" width="60"  height="70" fill="#e8a596"/>
+  <rect x="900" y="70" width="20"  height="70" fill="#d98585"/>
+  <g stroke="#b40000" stroke-width="3">
+    <line x1="100" y1="60" x2="100" y2="150"/><line x1="120" y1="60" x2="120" y2="150"/><line x1="190" y1="60" x2="190" y2="150"/>
+    <line x1="280" y1="60" x2="280" y2="150"/><line x1="420" y1="60" x2="420" y2="150"/>
+    <line x1="610" y1="60" x2="610" y2="150"/><line x1="840" y1="60" x2="840" y2="150"/>
+    <line x1="900" y1="60" x2="900" y2="150"/>
+  </g>
+  <text class="sm" x="80" y="170">P = 1</text>
+  <text class="sm" x="920" y="170" text-anchor="end">P = 0</text>
+  <text class="t" x="515" y="112" text-anchor="middle">p(score = 2)</text>
+  <text class="t" x="725" y="112" text-anchor="middle">p(score = 2.5)</text>
+
+  <text class="mono" x="80" y="240">ps_2   &lt;- expit(fs_2)     # P(score ≥ 2)</text>
+  <text class="mono" x="80" y="272">ps_2.5 &lt;- expit(fs_2.5)   # P(score ≥ 2.5)</text>
+  <text class="mono" x="80" y="304">p_2    &lt;- ps_2 - ps_2.5    # P(score = 2)</text>
+
+  <text class="lab blue" x="80" y="370">fs_s = α₀.₅ + α₁ + … + α_s + η + vehicle effect + drug effect</text>
+  <text class="t" x="80" y="405">the α's after the first are negative, so higher scores are less likely</text>
+  <text class="t" x="80" y="438">η shifts every cut together: some patients itch more than others</text>
+</svg>
+```
+
+::: {.notes}
+An ordinal model describes the probability that the score is at least
+some value, on the log odds scale.
+
+You can picture a bar from one down to zero, cut at the probability of
+scoring at least one half, at least one, and so on up to at least four.
+The probability of each score is the gap between two neighboring cuts.
+
+Each cut starts with the baseline log odds, which get smaller for the higher scores, and adds a random effect
+for the patient, plus the vehicle and antihistamine effects. Because each
+category is a difference of two cumulative probabilities, it stays
+between zero and one as long as those log odds decrease.
+:::
+
+## 2. A differential odds model of olopatadine {.sectionbreak}
+
+![](images/sec-model.jpg){.nostretch fig-alt="Illustration: Matt slides a pane into a tall stack of colored and glass layers while beams of light shine down through it"}
+
+::: {.notes}
+Next, the model itself.
+:::
+
+## Differential odds lets the vehicle and drug effects fade out for the highest scores
+
+```{=html}
+<svg class="dg" viewBox="0 0 1000 470" role="img"
+     aria-label="Bar chart of the multiplier applied to each effect at each score cut, from the paper's estimates. Vehicle: 1 up to score 2, 0.92 at 2.5, then 0.68 at 3 and above. Drug: 1 up to 1.5, 0.97 at 2, 0.81 at 2.5 and 3, and essentially 0 at 3.5 and 4.">
+  <text class="lab blue" x="20" y="36">multiplier on each effect, per score cut: a running product of expit()</text>
+  <line x1="150" y1="400" x2="980" y2="400" stroke="#5a6b80" stroke-width="2"/>
+  <g class="sm" text-anchor="middle">
+    <text x="190" y="425">≥0.5</text><text x="290" y="425">≥1</text><text x="390" y="425">≥1.5</text>
+    <text x="490" y="425">≥2</text><text x="590" y="425">≥2.5</text><text x="690" y="425">≥3</text>
+    <text x="790" y="425">≥3.5</text><text x="890" y="425">≥4</text>
+  </g>
+  <text class="lab" x="20" y="140">vehicle</text>
+  <text class="lab red" x="20" y="320">drug</text>
+  <!-- vehicle bars: height 120 = 1 -->
+  <g fill="#5a6b80">
+    <rect x="170" y="80" width="40" height="120"/><rect x="270" y="80" width="40" height="120"/>
+    <rect x="370" y="80" width="40" height="120"/><rect x="470" y="80" width="40" height="120"/>
+    <rect x="570" y="90" width="40" height="110"/><rect x="670" y="118" width="40" height="82"/>
+    <rect x="770" y="118" width="40" height="82"/><rect x="870" y="118" width="40" height="82"/>
+  </g>
+  <line x1="150" y1="200" x2="980" y2="200" stroke="#c8d3e0" stroke-width="2"/>
+  <g class="sm" text-anchor="middle">
+    <text x="590" y="82">0.92</text><text x="690" y="110">0.68</text>
+  </g>
+  <!-- drug bars: baseline y=390, height 120 = 1 -->
+  <g fill="#b40000">
+    <rect x="170" y="260" width="40" height="120"/><rect x="270" y="260" width="40" height="120"/>
+    <rect x="370" y="260" width="40" height="120"/><rect x="470" y="263" width="40" height="117"/>
+    <rect x="570" y="283" width="40" height="97"/><rect x="670" y="283" width="40" height="97"/>
+    <rect x="770" y="378" width="40" height="2"/><rect x="870" y="378" width="40" height="2"/>
+  </g>
+  <g class="sm" text-anchor="middle">
+    <text x="490" y="255">0.97</text><text x="590" y="275">0.81</text><text x="790" y="370">≈ 0</text>
+  </g>
+  <text class="t" x="20" y="460">expit(10) ≈ 1 carries the effect through a cut; expit(−10) ≈ 0 stops it there</text>
+</svg>
+```
+
+::: {.notes}
+If the vehicle and the antihistamine shifted every cut by the same amount, this
+would be a proportional odds model. The paper uses a differential odds
+model instead, where an effect can be smaller for some of the cuts.
+
+Each effect is multiplied by a running product of terms between zero and one. A large value, like ten, gives a term of almost one, so the effect carries through that cut unchanged. Minus ten gives a term of almost zero, so the effect stops there.
+
+With the paper's estimates, the vehicle effect is a bit weaker at
+scores of three and above. The antihistamine's effect fades a little around two
+and two and a half, and it stops completely at three and a half and
+four.
+:::
+
+## In nlmixr2, the ordinal endpoint is one line at the end of the model
+
+:::: columns
+::: {.column width="56%" .codemid}
+```r
+ps_3   <- expit(asum_3   + Ve*vs_3   + De*ds_3)
+ps_3.5 <- expit(asum_3.5 + Ve*vs_3.5 + De*ds_3.5)
+...
+p_0   <- 1      - ps_0.5
+p_0.5 <- ps_0.5 - ps_1
+...
+p_3.5 <- ps_3.5 - ps_4
+
+itch ~ c(p_0, p_0.5, p_1, p_1.5, p_2,
+         p_2.5, p_3, p_3.5)
+```
+:::
+::: {.column width="44%"}
+- List the probabilities of the first 8 categories; the last is `1 - p_0 - … - p_3.5`
+- Observations are category numbers 1 to 9: score $s$ is recorded as $2s + 1$
+- Drug: an $E_{max}$ model on a drop that is lost with an 18.5 h half-life
+- Vehicle: $V_b + V_m t$, wearing off with time after the drop
+
+::: {.smallnote}
+Model and parameter values from Fidler et al., J Pharmacokinet Pharmacodyn 2018;45:593–605.
+:::
+:::
+::::
+
+::: {.notes}
+Writing this model is mostly bookkeeping: the cumulative
+probabilities, then the difference for each category.
+
+The line that makes it ordinal is the last one. The itch endpoint is
+given a vector of the probabilities of the first eight categories, and
+the probability of the last category is whatever is left. The
+observations are the category numbers, one to nine.
+
+The antihistamine's effect is a maximum effect model on a theoretical
+amount of antihistamine in the eye, lost with a half life of about eighteen and a half hours. The
+vehicle effect wears off linearly with the time since the drop.
+
+The model and its parameter values come from a paper I published in
+twenty eighteen.
+:::
+
+## The typical patient's relief wears off over 24 hours, more slowly at higher concentrations
+
+:::: columns
+::: {.column width="58%"}
+![](images/fig-typical.png){.plot .nostretch fig-alt="Expected itching score over 24 hours after the drop: the no-drop baseline is 2.86; vehicle starts near 1.8 and rises toward 2.3; olopatadine 0.1, 0.2 and 0.7 percent start near 0.6 to 0.8 and rise more slowly, staying lower at higher concentrations"}
+:::
+::: {.column width="42%"}
+![](images/fig-probs24.png){.plot .nostretch fig-alt="Stacked bars of the probability of each score 24 hours after the drop: vehicle is centered on 2 to 2.5, and the olopatadine arms shift toward 0.5 to 1.5"}
+:::
+::::
+
+::: {.notes}
+Before simulating a study, it helps to look at the typical patient.
+
+Without a drop, the expected score is about two point nine. The vehicle
+alone brings it down, and the antihistamine brings it down further, with
+more relief at the higher concentrations, and a slow return toward the
+vehicle curve over twenty four hours.
+
+On the right are the probabilities of each score at the twenty four
+hour challenge. The antihistamine moves patients from the middle scores down
+toward the low ones.
+:::
+
+## 3. Fitting it with focei and agq {.sectionbreak}
+
+![](images/sec-fit.jpg){.nostretch fig-alt="Illustration: Matt fits a flexible curve through pegs on a drafting table, with brass sliders clamped at the ends of their rails beside him"}
+
+::: {.notes}
+Next, I simulated a study and fit it.
+:::
+
+## Two differential odds parameters run past 10, as in the paper, so we fix them there
+
+:::: columns
+::: {.column width="52%" .bigtable}
+| parameter | truth | first fit |
+|---|---|---|
+| `v_2.5` | 2.38 | **16.8** |
+| `v_3` | 1.07 | 1.35 |
+| `d_2` | 3.64 | **101.6** |
+| `d_2.5` | 1.56 | 1.94 |
+:::
+::: {.column width="48%"}
+- At 10 and beyond, expit() is essentially 1: the data can't tell the values apart
+- Fixing them at 10 changes the objective function from **6144.131** to **6144.134**
+- The covariance step **failed** in the first fit and **succeeds** after fixing
+
+::: {.smallnote}
+400 simulated patients, 100 per arm; 12 scores each.
+:::
+:::
+::::
+
+::: {.notes}
+I simulated four hundred patients, a hundred in each arm, and fit the
+model.
+
+Two of the free differential odds parameters ran off past ten. At that point the multiplier is essentially one, so the data can't tell these
+values apart, and they wander.
+
+This is exactly what happened in the paper. The fix there was to fix
+any differential odds parameter beyond ten at ten. Fixing them costs
+almost nothing: the objective function changes in the third decimal
+place. It also helps the standard errors, which failed before and work
+after.
+:::
+
+## focei and agq give the same estimates, so the focei fit holds up
+
+::: bigtable
+| parameter | truth | FOCEi | AGQ (5 points) |
+|---|---|---|---|
+| `a_0.5` | 8.79 | 7.92 | 7.92 |
+| `a_2.5` | −1.88 | −1.36 | −1.36 |
+| `Vb` | −4.98 | −4.26 | −4.26 |
+| `Emax` | 3.40 | 3.08 | 3.08 |
+| EC50 (%) | 0.030 | 0.027 | 0.027 |
+| half-life (h) | 18.5 | 17.9 | 17.8 |
+| ω (SD) | 1.38 | 1.36 | 1.36 |
+:::
+
+::: {.notes}
+The fit uses an approximation to each patient's likelihood. For categorical data with large between patient variability, it's worth checking that approximation.
+
+Adaptive Gaussian quadrature integrates over the random effect more accurately. With only one random effect per patient, five points is still cheap.
+
+Here the two methods give the same answer, so the original fit holds up.
+:::
+
+## Estimates drift from the truth because baseline, vehicle and drug effects trade off
+
+:::: columns
+::: {.column width="60%"}
+![](images/fig-cor.png){.plot .nostretch fig-alt="Correlation matrix of the AGQ estimates: a_2.5 and d_2.5 correlate at 0.82, a_0.5 and Vb at minus 0.59, and several other pairs between 0.3 and 0.5 in size"}
+:::
+::: {.column width="40%"}
+- Baseline, vehicle and drug effects all shift the **same** cumulative logits
+- One 400-patient study can land off the truth along that ridge
+- The predictions stay good, as the next section shows
+- The same flexibility is why the paper fixed parameters at ±10
+:::
+::::
+
+::: {.notes}
+Some estimates are a few standard errors from the values used to
+simulate the data. Since both methods agree, this isn't an
+approximation problem. It's identifiability.
+
+The baseline, the vehicle and the antihistamine effects all shift the same log odds, so several parameters can trade off against each
+other with almost no change in the fit. You can see it in the
+correlations: the baseline at two and a half and the antihistamine's
+differential odds there are correlated at about point eight.
+
+So a single study can land some distance from the truth, and still
+predict the itching scores well.
+:::
+
+## 4. Checking the fit {.sectionbreak}
+
+![](images/sec-check.jpg){.nostretch fig-alt="Illustration: Matt holds a magnifying glass between a column of solid colored blocks and a matching column drawn in outline"}
+
+::: {.notes}
+Finally, does the fit describe the data?
+:::
+
+## Predicted score frequencies match the observed ones in every arm and challenge
+
+![](images/fig-obspred.png){.plot .nostretch fig-alt="Four by four grid of arms by challenges: gray bars of observed score frequencies, a blue line of predictions with between-patient variability that follows the bars, and a red dashed typical-patient line that is a little more peaked"}
+
+::: {.notes}
+In the paper, the model was checked by comparing the observed frequency
+of each score with the model's predictions, in each arm and at each
+challenge. This is the same plot.
+
+The gray bars are observed. The blue line averages the predicted
+probabilities over many simulated patients, each with their own random
+effect, and it follows the bars everywhere.
+
+The red dashed line is the typical patient. It's a little more peaked,
+because the typical patient is not the average patient.
+:::
+
+## Observed and fitted score distributions stack up the same way
+
+![](images/fig-stacked.png){.plot .nostretch fig-alt="Stacked bars of score proportions by arm, one column per challenge, observed on top and fitted below; the layers match closely in every arm"}
+
+::: {.notes}
+The same comparison as stacked bars, which is how categorical fits are
+often shown. Observed on top, fitted below. In every arm, and at every
+challenge, the layers line up.
+:::
+
+## At 24 hours, every observed score proportion falls inside the VPC intervals
+
+![](images/fig-vpc.png){.plot .nostretch fig-alt="Categorical VPC at the 24 hour challenge, one panel per score from 0 to 4, against olopatadine concentration: the observed proportions lie inside the simulated 90 percent intervals"}
+
+::: {.smallnote}
+200 simulated studies from the final estimates; `vpc_cat()` from the vpc package.
+:::
+
+::: {.notes}
+And here's a categorical visual predictive check, at the twenty four
+hour challenge, the endpoint the paper focused on.
+
+I simulated two hundred copies of the study from the final estimates.
+Each panel is one score. The solid line is observed, the dashed line is
+the simulated median, and the boxes are the ninety percent intervals.
+Every observed proportion falls inside.
+:::
+
+## Ordinal endpoints need one line in nlmixr2, and the usual checks still apply
+
+:::: columns
+::: {.column width="55%"}
+- Write `y ~ c(p1, p2, …)`, listing all but the last category
+- Differential odds is just model code: running products of `expit()`
+- Fix parameters that run off on the logit scale, as the paper did
+- Check the `focei` fit with `agq`
+- Check the fit with observed vs predicted frequencies and a categorical VPC
+
+::: rule
+:::
+:::
+::: {.column width="45%" .checks}
+- Model and estimates from a published paper
+- focei and agq agree
+- Predictions match the data in every arm
+:::
+::::
+
+::: {.notes}
+So, to sum up. An ordinal endpoint is one line in the model: list the
+probabilities of all but the last category.
+
+A differential odds model is just more model code. Parameters that run off to large values can be fixed, the same way the paper did. Adaptive Gaussian quadrature is an easy way to check the fit. And comparing the
+observed and predicted frequency of each score, along with a
+categorical visual predictive check, shows whether the fit describes the data.
+:::
+
+## Thank you {.thanks}
+
+::: {.credit}
+Section illustrations are Gemini-generated artwork, drawn from a photo of Matthew Fidler
+:::
+
+::: {.notes}
+Thank you.
+:::

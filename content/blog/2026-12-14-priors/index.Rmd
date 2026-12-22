@@ -1,0 +1,466 @@
+---
+title: Priors in nlmixr2
+subtitle: "Writing prior information into ini() and what each estimation method does with it"
+author: Matthew Fidler
+date: '2026-12-14'
+slug: []
+categories: [nlmixr2, rxode2, lotri]
+tags: []
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.width = 7.8, fig.height = 4.6,
+                      dpi = 110, out.width = "100%")
+library(rxode2)
+library(nlmixr2)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+theme_set(theme_bw())
+rxSetProgressBar(FALSE)
+```
+
+<div style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;max-width:100%;">
+<iframe src="https://youtube.com/embed/xdn_SQHSrZc"
+        title="Priors in nlmixr2"
+        style="position:absolute;top:0;left:0;width:100%;height:100%;border:0;"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+        allowfullscreen></iframe>
+</div>
+
+[Watch on YouTube](https://youtu.be/xdn_SQHSrZc)
+
+### Why priors in a "frequentist" tool?
+
+Most population PK/PD fits don't use priors, but there is a common
+case where they help: a new study that can't support the whole model
+by itself, when a previous study already measured some of the
+parameters.  A pediatric study with sparse sampling, a phase 1 study
+with no samples during absorption, or a small special population can
+all borrow what an earlier, richer study learned.
+
+These priors can also be used when you have a dataset from another
+rich study where you have summary information about the parameters,
+but don't have the data itself to inform the study.
+
+In NONMEM this is `$PRIOR NWPRI` (or `TNPRI`): the objective function
+gets a penalty that pulls the estimates toward what was known before.
+The result is the *maximum a posteriori* (MAP) estimate: the mode of
+the posterior, found by the same optimizer you would use for maximum
+likelihood.
+
+nlmixr2 now supports this directly.  You write the prior next to the
+parameter in `ini({})`, and every estimation method either uses it or
+refuses the model with an error, so an estimation method never drops
+a prior without telling you.
+
+### Writing a prior
+
+A prior is a `prior(name) ~ distribution(...)` line anywhere in the
+`ini({})` block:
+
+```{r one-cmt}
+one.cmt <- function() {
+  ini({
+    tka <- 0.45; label("Log Ka")
+    tcl <- 1;    label("Log Cl")
+    tv  <- 3.45; label("Log V")
+    eta.ka ~ 0.6
+    eta.cl ~ 0.3
+    eta.v  ~ 0.1
+    add.sd <- 0.7
+
+    prior(tka)    ~ dnorm(0.45, 0.2)   # mean, sd
+    prior(tcl)    ~ 0.04               # shorthand: normal, centered on 1, variance 0.04
+    prior(add.sd) ~ dcauchy(0, 2.5)    # truncated to add.sd's own bounds (0, Inf)
+  })
+  model({
+    ka <- exp(tka + eta.ka)
+    cl <- exp(tcl + eta.cl)
+    v  <- exp(tv  + eta.v)
+    linCmt() ~ add(add.sd)
+  })
+}
+```
+
+`rxUiPriors()` shows what the model carries.  The shorthand is stored as
+the normal distribution it stands for:
+
+```{r rxUiPriors}
+rxUiPriors(one.cmt)
+```
+
+A few points about the syntax:
+
+- **Distributions** use R names where R and Stan parameterize them the
+  same way (`dnorm()`, `dlnorm()`, `dgamma()`, `dbeta()`), and the
+  camelCase Stan names otherwise (`studentT()`, `invGamma()`,
+  `invWishart()`).  The Stan spellings (`student_t()`, `inv_wishart()`)
+  work too.  `lotri::lotriPriorDists()` lists the whole catalog.
+
+- **The normal shorthand** `prior(tcl) ~ 0.04` is a normal prior
+  centered on the parameter's own value, with a *variance* of 0.04.
+  Like an omega block, it can be correlated:
+  `prior(tcl, tv) ~ c(0.04, 0.01, 0.02)`.
+
+- **Bounds truncate the prior.** `add.sd` has a lower bound of zero, so
+  its Cauchy prior is a half-Cauchy.
+
+- **Priors on omegas** come in two forms (more on these below).  One
+  gives inverse-Wishart degrees of freedom on a block, centered on the
+  block's own omega as in NONMEM's `$PRIOR NWPRI`:
+
+  ```r
+  prior(eta.cl, eta.v) ~ invWishart(20)
+  ```
+
+  The other puts a normal prior on the omega values themselves, using an
+  `om.` prefix so the shorthand has a name to the left of `~`:
+
+  ```r
+  om.eta.cl ~ 0.01
+  ```
+
+  A model can use one form or the other, not both.
+
+- **Piping works**, which is the simplest way to add priors to a model
+  you already have.  Use the `prior()` spelling here, since a bare
+  `tka ~ 0.1` piped into `ini()` means "change the estimate":
+
+```{r piping}
+one.cmt.prior <- one.cmt |>
+  ini(prior(tv) ~ dnorm(3.45, 0.1))
+rxUiPriors(one.cmt.prior)
+```
+
+### An example: sampling that misses absorption
+
+As a deliberately sparse study, take the theophylline data and keep
+only the samples taken 3 hours or more after the dose.  Absorption is
+mostly over by then, so the data say very little about `ka`.
+
+```{r data}
+sparse <- theo_sd |>
+  filter(EVID != 0 | TIME >= 3)
+
+c(full = sum(theo_sd$EVID == 0), sparse = sum(sparse$EVID == 0))
+```
+
+First, fit the full data set.  It stands in for the "previous study"
+we will borrow from:
+
+```{r full-fit}
+base <- function() {
+  ini({
+    tka <- 0.45; label("Log Ka")
+    tcl <- 1;    label("Log Cl")
+    tv  <- 3.45; label("Log V")
+    eta.ka ~ 0.6
+    eta.cl ~ 0.3
+    eta.v  ~ 0.1
+    add.sd <- 0.7
+  })
+  model({
+    ka <- exp(tka + eta.ka)
+    cl <- exp(tcl + eta.cl)
+    v  <- exp(tv  + eta.v)
+    linCmt() ~ add(add.sd)
+  })
+}
+
+fitFull <- nlmixr2(base, theo_sd, "focei",
+                   control = foceiControl(print = 0))
+fitFull$parFixedDf[, c("Estimate", "SE")]
+fitFull$omega
+```
+
+Now fit the same model to the sparse data, with no priors:
+
+```{r sparse-fit}
+fitSparse <- nlmixr2(base, sparse, "focei",
+                     control = foceiControl(print = 0, covMethod = "r"))
+fitSparse$parFixedDf[, c("Estimate", "SE")]
+diag(fitSparse$omega)
+```
+
+`tka` moves to `r round(fitSparse$theta["tka"], 2)`, and the
+between-subject variability of `ka` collapses from
+`r round(fitFull$omega["eta.ka", "eta.ka"], 2)` to
+`r signif(fitSparse$omega["eta.ka", "eta.ka"], 2)`.  The sparse data
+cannot tell a slow absorber from a fast one, so the fit lets the
+variability go to zero.
+
+Next, add what the full study taught us: a normal prior on `tka`, using
+the full fit's estimate and standard error, and an inverse-Wishart
+prior on the `ka` variability, centered on the full fit's omega with 20
+degrees of freedom (about as informative as 20 subjects' worth of
+variability):
+
+```{r prior-fit}
+withPrior <- function() {
+  ini({
+    tka <- 0.47; label("Log Ka")
+    tcl <- 1;    label("Log Cl")
+    tv  <- 3.45; label("Log V")
+    eta.ka ~ 0.4
+    eta.cl ~ 0.07
+    eta.v  ~ 0.02
+    add.sd <- 0.7
+
+    prior(tka)    ~ dnorm(0.47, 0.2)
+    prior(eta.ka) ~ invWishart(20)
+  })
+  model({
+    ka <- exp(tka + eta.ka)
+    cl <- exp(tcl + eta.cl)
+    v  <- exp(tv  + eta.v)
+    linCmt() ~ add(add.sd)
+  })
+}
+
+fitPrior <- nlmixr2(withPrior, sparse, "focei",
+                    control = foceiControl(print = 0, covMethod = "r"))
+fitPrior$parFixedDf[, c("Estimate", "SE")]
+diag(fitPrior$omega)
+```
+
+Side by side:
+
+```{r compare, echo=FALSE}
+.row <- function(fit, what) {
+  c(what = what,
+    tka = sprintf("%.3f (%.3f)", fit$theta["tka"], sqrt(fit$cov["tka", "tka"])),
+    tcl = sprintf("%.3f (%.3f)", fit$theta["tcl"], sqrt(fit$cov["tcl", "tcl"])),
+    tv  = sprintf("%.3f (%.3f)", fit$theta["tv"],  sqrt(fit$cov["tv", "tv"])),
+    `omega ka` = sprintf("%.3f", fit$omega["eta.ka", "eta.ka"]),
+    `omega cl` = sprintf("%.3f", fit$omega["eta.cl", "eta.cl"]))
+}
+knitr::kable(rbind(.row(fitFull,   "Full data"),
+                   .row(fitSparse, "Sparse, no prior"),
+                   .row(fitPrior,  "Sparse + prior")),
+             caption = "Estimate (SE); the full-data fit uses its default covariance")
+```
+
+With the prior, `tka` (`r round(fitPrior$theta["tka"], 2)`) is within
+one prior standard deviation of the earlier study's estimate, and the
+`ka` variability (`r round(fitPrior$omega["eta.ka", "eta.ka"], 2)`)
+stays close to the earlier study's value instead of collapsing.
+Clearance and volume, which the sparse data measure well, barely move.
+That is what a prior is for: it fills in what the new data can't
+support and leaves the rest to the data.
+
+### What the estimation methods do with a prior
+
+For the methods that accept priors, the objective function gets one
+extra term:
+
+$$
+\text{OFV} = -2\log L(\theta, \Omega \mid \text{data}) \;-\; 2\log p(\theta, \Omega)
+$$
+
+The optimizer then minimizes this penalized objective, so the
+estimates are the posterior mode.  Each method family adds the term in
+its own way:
+
+| Method | Prior support | How it is used |
+|:-------|:--------------|:---------------|
+| `focei`, `foce`, `focep`, `fo`, `foi`, and the `mfoce*`/`ifoce*` variants | yes | added to the objective (and to the analytic outer gradient with `fast = TRUE`) |
+| `laplace`, `agq` (and their `m*`, `i*`, `f*` variants) | yes | same shared objective |
+| `imp`, `impmap`, `qrpem` | yes | the prior's score and curvature are folded into each EM M-step |
+| `posthoc` | n/a | population parameters are fixed, so the prior is not evaluated |
+| `saem`, `nlme` | not yet | refused with an error ([nlmixr2est#1988](https://github.com/nlmixr2/nlmixr2est/issues/1988)) |
+| `nonmem` (babelmixr2) | normal priors on thetas, `invWishart()` on omegas | written as `$PRIOR NWPRI`; the parameters with priors have to come first in `ini()` |
+| `monolix` (babelmixr2) | normal priors on population parameters (not residual error) | written as Monolix MAP estimation |
+
+The development version of nlmixr2est also accepts priors in `its` and
+`stieltjes` estimation methods.
+
+Here is the same prior model under several of them:
+
+```{r methods, results="hide"}
+ests <- c("focei", "foce", "laplace", "agq", "imp", "impmap")
+fits <- lapply(setNames(ests, ests), function(est) {
+  suppressWarnings(nlmixr2(withPrior, sparse, est))
+})
+```
+
+```{r methods-table, echo=FALSE}
+knitr::kable(
+  do.call(rbind, lapply(names(fits), function(n) {
+    f <- fits[[n]]
+    data.frame(est = n,
+               tka = round(f$theta["tka"], 3),
+               tcl = round(f$theta["tcl"], 3),
+               tv  = round(f$theta["tv"], 3),
+               `omega ka` = round(f$omega["eta.ka", "eta.ka"], 3),
+               check.names = FALSE, row.names = NULL)
+  })))
+```
+
+Clearance and volume agree across methods.  `tka` varies more,
+from `r round(min(sapply(fits, function(f) f$theta["tka"])), 2)` to
+`r round(max(sapply(fits, function(f) f$theta["tka"])), 2)`.  The
+sparse data barely inform it, so each method's approximation to the
+likelihood shows up there first.  Every method keeps the `ka`
+variability near the prior instead of letting it collapse.
+
+SAEM and `nlme` don't use priors yet, so they refuse the model instead
+of fitting it as if the priors weren't there:
+
+```{r saem, error=TRUE}
+nlmixr2(withPrior, sparse, "saem")
+```
+
+### Omega priors: three conventions
+
+A normal prior on a population parameter means the same thing
+everywhere.  A prior on an omega does not.  The same model can mean
+different things depending on which convention is used, and nlmixr2's
+prior kernel implements three of them:
+
+- `"nwpri"`: NONMEM's `$PRIOR NWPRI`.  `invWishart(nu)` takes the
+  block's current `ini()` value as the prior's mode and `nu` as the
+  degrees of freedom. This is the convention the example above used,
+  and is the convention in rxode2's `cvPost()`.
+- `"tnpri"`: Monolix's and NONMEM's own-estimation assumption that every
+  estimated parameter, omegas included, is jointly normal.  This is the
+  `om.eta.ka ~ 0.01` form.
+- `"general"`: each prior is evaluated as the density it names, the
+  way Stan writes it.  It accepts everything, including Cauchy priors,
+  which neither `nwpri` nor `tnpri` has.
+
+The inverse Wishart is written in several ways.  In pharmacometrics,
+the one most people know is NONMEM's, where the prior is centered on
+the omega you give it.  `"general"` uses the parameterization from the
+statistics literature (and Stan's `inv_wishart()`), where the matrix is
+a *scale* matrix $\Psi$, not the omega the prior is centered on.  The
+same `invWishart(20)` line means different things in the two.
+
+The fit picks the convention from what the model itself wrote
+(`foceiControl(priorMethod = "auto")`, the default):
+
+- An `invWishart()` on an omega picks `"nwpri"`.
+- A normal prior on an `om.` element picks `"tnpri"`.
+- A Cauchy prior anywhere picks `"general"`.
+- With no omega prior and no Cauchy, the three conventions agree.
+
+Auto-detection only looks for Cauchy.  Other non-normal priors
+(`dlnorm()`, `dgamma()`, `dbeta()`, `studentT()`, ...) are fine on their
+own.  Next to an `invWishart()`, though, the model resolves to
+`"nwpri"`, which can't evaluate them, and the fit stops with an error.
+For that combination, set `priorMethod = "general"` yourself.
+
+The detection is automatic, but adding one prior can change what
+another one means.  Add a half-Cauchy prior on `add.sd` to the model
+above:
+
+```{r convention}
+withCauchy <- withPrior |>
+  ini(prior(add.sd) ~ dcauchy(0, 1))
+
+fitCauchy <- nlmixr2(withCauchy, sparse, "focei",
+                     control = foceiControl(print = 0, covMethod = "r"))
+
+c(nwpri   = fitPrior$omega["eta.ka", "eta.ka"],
+  general = fitCauchy$omega["eta.ka", "eta.ka"])
+```
+
+The `ka` variability collapses again.  The Cauchy prior switched the
+model to `"general"`, and there `invWishart(20)` reads the block's
+value as the scale matrix $\Psi$ rather than as the omega to center on.
+That density's mode is $\Psi/(\nu + p + 1) = 0.4/22 \approx 0.018$, so
+the prior now pulls the variability toward almost nothing.  The model
+didn't change.  Only the inverse-Wishart parameterization did.
+
+You can't force the NWPRI reading here, because NWPRI has no Cauchy:
+
+```{r force, error=TRUE}
+nlmixr2(withCauchy, sparse, "focei",
+        control = foceiControl(print = 0, priorMethod = "nwpri"))
+```
+
+My advice:
+
+- If you are matching a NONMEM `$PRIOR NWPRI` analysis, keep to normal
+  priors on thetas and `invWishart()` on omegas.
+- If you are matching a Monolix MAP analysis, keep to normal priors.
+- If you need anything Cauchy, use the `"general"` convention.  The
+  inverse Wishart's scale matrix there is the omega block's `ini()`
+  value, so set the initial omega to the scale $\Psi$ you want (the mode
+  is then $\Psi/(\nu + p + 1)$).
+
+`foceiControl(priorMethod = "general")` (or `"nwpri"` or `"tnpri"`)
+states the convention explicitly, and fails before estimation starts
+if the model's priors can't be expressed in it.
+
+### Reading a fit that has priors
+
+**The objective is not a likelihood anymore.** It includes
+$-2\log p(\theta, \Omega)$, constants and all.  A tight normal prior
+has a density above 1, so the prior term is *negative* and can make the
+objective lower than the same model without priors.  Compare:
+
+```{r ofv}
+c(noPrior = fitSparse$objf, nwpri = fitPrior$objf, general = fitCauchy$objf)
+```
+
+These numbers are not comparable, and differences between them are not
+likelihood-ratio tests.  Compare models that carry the same priors, or
+compare them on something other than the objective.
+
+**Use the Hessian for the standard errors.** With a prior, the inverse
+of the objective's curvature (`covMethod = "r"`) is the usual Laplace
+approximation to the posterior covariance, and that is what the
+example fits use.  (The method comparison above used the defaults.)
+
+The sandwich estimator (`"r,s"`) builds its middle matrix from the
+subjects' data only.  The prior's information is missing from it, so
+the sandwich is not the right measure of uncertainty for a MAP fit
+([nlmixr2est#1989](https://github.com/nlmixr2/nlmixr2est/issues/1989)),
+though this advice may change as time goes on.
+
+**The priors stay with the model.** `rxUiPriors(fit$ui)` still reports
+them after the fit, and a model piped from the fit (`fit |> model(...)`)
+keeps them.  An `invWishart()` prior is anchored on the omega's current
+value (the center under NWPRI, the scale matrix under `"general"`), so
+in a model piped from a fit it is re-anchored on the *fitted* omega.  Normal priors are stored with their numbers and don't
+move.
+
+### Priors in simulation
+
+The same `prior()` lines also drive simulation.  When a model with
+priors simulates between-study variability
+(`rxSolve(model, events, nStud = 100)`), rxode2 draws:
+
+- each study's population parameters from the normal priors (jointly
+  with any `om.` normal priors on omegas), and
+- each omega block with an `invWishart()` prior from a NONMEM-style
+  inverse Wishart (the `cvPost()` form, centered on the block's omega)
+  with its own degrees of freedom.
+
+Other distributions, such as the Cauchy prior above, can be estimated
+with but not simulated from, and `rxSolve()` stops with an error.
+
+This is what NONMEM does with `$PRIOR` in a simulation.  For simulation
+the prior mean has to equal the model's own value, since the draw is
+added to that value.  In the development version of rxode2, a fit's
+covariance or a `thetaMat` you supply takes precedence over the priors
+on the population parameters, so a MAP fit away from its prior mean can
+still be simulated.
+
+### Summary
+
+- Write priors in `ini({})` with `prior(x) ~ dist(...)`, or with the
+  normal shorthand `prior(x) ~ variance`.  Use `invWishart(nu)` or
+  `om.eta ~ variance` for omegas.
+- The FOCEi family, Laplace, AGQ and the importance-sampling methods
+  give MAP estimates.  SAEM and `nlme` refuse priors for now.  babelmixr2
+  passes normal priors on to NONMEM and Monolix (and `invWishart()` to
+  NONMEM).
+- The omega prior convention is read from the model.  Check which one
+  your fit used, especially after adding a Cauchy or other non-normal
+  prior.
+- The objective includes the prior, so don't compare it to the
+  objective of a fit without priors.  Use `covMethod = "r"` for the
+  standard errors.
