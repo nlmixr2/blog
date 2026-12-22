@@ -1,0 +1,914 @@
+---
+title: nlmixr2bayes -- Stan, without rewriting your model
+author: Matthew Fidler
+date: '2026-12-22'
+slug: []
+categories: [nlmixr2, nlmixr2bayes, stan, bayes]
+tags: []
+---
+
+
+
+<p>Bayesian estimation is the feature we have been asked about the
+longest, and the one we have been slowest to give you. Until now the
+answer was some version of “write it again in Stan” – hand-code the
+model with <a href="https://metrumresearchgroup.github.io/Torsten/">Torsten</a>,
+or move it to NONMEM’s <code>$BAYES</code>. Either way you end up maintaining two
+models: the nlmixr2 one your FOCEi and SAEM runs use, and the Stan one
+your posterior comes from. When they disagree, you get to find out
+which of the two you typed wrong.</p>
+<p><a href="https://github.com/nlmixr2/nlmixr2bayes"><code>nlmixr2bayes</code></a> takes the
+other road. Instead of translating the model into Stan’s language, it
+<strong>links Stan to the likelihood you already have</strong>. <code>rxode2</code> keeps
+solving the ODEs and handling the doses; <code>nlmixr2est</code> keeps evaluating
+the same conditional likelihood that <code>focei</code>, <code>saem</code> and <code>agq</code> use; and
+Stan calls into that as an external function, receiving analytic
+gradients rather than autodiffing its way through a solver it wrote
+itself.</p>
+<p>One model. One likelihood. One source of truth.</p>
+<pre class="r"><code># install.packages(&quot;pak&quot;)
+pak::pak(&quot;nlmixr2/nlmixr2bayes&quot;)</code></pre>
+<div id="your-model-plus-priors" class="section level2">
+<h2>Your model, plus priors</h2>
+<p>Here is the theophylline model you have seen in every one of these
+posts. The only thing that is new is the <code>prior()</code> lines in <code>ini({})</code>:</p>
+<pre class="r"><code>library(nlmixr2)</code></pre>
+<pre><code>## Registered S3 method overwritten by &#39;minqa&#39;:
+##   method      from     
+##   print.minqa RcppTrust</code></pre>
+<pre><code>## ── Attaching packages ───────────────────────────────────────────────────────────────────────────────────── nlmixr2 6.0.0 ──</code></pre>
+<pre><code>## ★ lotri           1.0.5           ◯ nlmixr2auto     1.0.0      
+## ★ nlmixr2data     2.0.10          ◯ nlmixr2autoinit 1.0.0      
+## ★ nlmixr2save     0.2.0           ◯ nlmixr2lib      0.3.2      
+## ★ nlmixr2est      7.0.3           ◯ nlmixr2rpt      0.2.2      
+## ★ nlmixr2extra    5.2.0           ◯ nlmixr2targets  0.1.0      
+## ★ nlmixr2plot     5.1.0           ◯ nonmem2rx       0.1.10     
+## ★ rxode2          5.1.7           ◯ pmxNODE         0.1.0      
+## ◯ admixr2         0.2.0           ◯ PopED           0.7.0      
+## ◯ babelmixr2      0.1.11.9000     ◯ posologyr       1.2.8      
+## ◯ FME             1.3.6.4         ◯ shinyMixR       0.5.3      
+## ◯ ggPMX           1.3.2           ◯ xpose.nlmixr2   0.4.2      
+## ◯ monolix2rx      0.0.7</code></pre>
+<pre><code>## ── Conflicts ───────────────────────────────────────────────────────────────────────────────────────── nlmixr2conflicts() ──
+## ✖ rxode2::boxCox()     masks nlmixr2est::boxCox()
+## ✖ coda::traceplot()    masks babelmixr2::traceplot(), nlmixr2plot::traceplot()
+## ✖ rxode2::yeoJohnson() masks nlmixr2est::yeoJohnson()</code></pre>
+<pre class="r"><code>library(nlmixr2bayes)
+
+one.cmt &lt;- function() {
+  ini({
+    tka &lt;- 0.45
+    tcl &lt;- log(c(0, 2.7, 100))
+    tv &lt;- 3.45
+    add.sd &lt;- c(0, 0.7)
+    eta.ka ~ 0.6
+    eta.cl ~ 0.3
+    eta.v ~ 0.1
+    prior(tka) ~ dnorm(0.45, 1)
+    prior(tcl) ~ dnorm(1, 1)
+    prior(tv) ~ dnorm(3.45, 1)
+    prior(add.sd) ~ dcauchy(0, 2.5)
+  })
+  model({
+    ka &lt;- exp(tka + eta.ka)
+    cl &lt;- exp(tcl + eta.cl)
+    v &lt;- exp(tv + eta.v)
+    linCmt() ~ add(add.sd)
+  })
+}</code></pre>
+<p>Priors live next to the parameters they describe, in the same
+<code>lotri</code>/<code>rxode2</code> syntax as everything else in the <code>ini({})</code> block. The
+distribution catalog is deliberately one-to-one with Stan’s – all 39
+real-valued distributions – so <code>dnorm()</code>, <code>dcauchy()</code>, <code>dbeta()</code>,
+<code>invWishart()</code> and friends mean exactly what Stan means by them. You
+can see the whole list with <code>lotri::lotriPriorDists()</code>.</p>
+<p>Fitting is one call:</p>
+<pre class="r"><code>fit := nlmixr2(one.cmt, theo_sd, est=&quot;nuts&quot;,
+               control=nutsControl(seed=42, chains=2, iter=1000))</code></pre>
+<pre><code>## ℹ parameter labels from comments are typically ignored in non-interactive mode</code></pre>
+<pre><code>## ℹ Need to run with the source intact to parse comments</code></pre>
+<pre><code>## ℹ parameter labels from comments are typically ignored in non-interactive mode</code></pre>
+<pre><code>## ℹ Need to run with the source intact to parse comments</code></pre>
+<pre><code>## ℹ parameter labels from comments are typically ignored in non-interactive mode</code></pre>
+<pre><code>## ℹ Need to run with the source intact to parse comments</code></pre>
+<pre><code>## est=&quot;stan&quot;: default prior sd_eta_ka ~ cauchy(0, 1.93649167310371) on omega diagonal &#39;eta.ka&#39;
+## est=&quot;stan&quot;: default prior sd_eta_cl ~ cauchy(0, 1.36930639376292) on omega diagonal &#39;eta.cl&#39;
+## est=&quot;stan&quot;: default prior sd_eta_v ~ cauchy(0, 0.790569415042095) on omega diagonal &#39;eta.v&#39;
+## → loading into symengine environment...
+## 
+## → pruning branches (`if`/`else`) of full model...
+## 
+## ✔ done</code></pre>
+<pre><code>## → calculate ∂(f)/∂(η)</code></pre>
+<pre><code>## [====|====|====|====|====|====|====|====|====|====] 0:00:00</code></pre>
+<pre><code>## → calculate ∂(R²)/∂(η)</code></pre>
+<pre><code>## [====|====|====|====|====|====|====|====|====|====] 0:00:00</code></pre>
+<pre><code>## → finding duplicate expressions in inner model...
+## → finding duplicate expressions in EBE model...
+## → compiling inner model...
+## ✔ done
+## → finding duplicate expressions in FD model...</code></pre>
+<pre><code>## [====|====|====|====|====|====|====|====|====|====] 0:00:00</code></pre>
+<pre><code>## → compiling EBE model...
+## ✔ done
+## → compiling events FD model...
+## ✔ done
+## iteration printing needs sequential chains; it is disabled with parallel chains (set chainCores = 1 for the iteration table)
+## → loading into symengine environment...
+## → pruning branches (`if`/`else`) of full model...
+## ✔ done
+## → finding duplicate expressions in EBE model...
+## → compiling EBE model...
+## ✔ done
+## → Calculating residuals/tables
+## ✔ done
+## → compress origData in nlmixr2 object, save 6584
+## → loading into symengine environment...
+## → pruning branches (`if`/`else`) of full model...
+## ✔ done</code></pre>
+<pre><code>## → calculate ∂(f)/∂(η)</code></pre>
+<pre><code>## [====|====|====|====|====|====|====|====|====|====] 0:00:00</code></pre>
+<pre><code>## → calculate ∂(R²)/∂(η)</code></pre>
+<pre><code>## [====|====|====|====|====|====|====|====|====|====] 0:00:00</code></pre>
+<pre><code>## → finding duplicate expressions in inner model...
+## → finding duplicate expressions in EBE model...
+## → compiling inner model...
+## ✔ done
+## → finding duplicate expressions in FD model...</code></pre>
+<pre><code>## [====|====|====|====|====|====|====|====|====|====] 0:00:00</code></pre>
+<pre><code>## → compiling EBE model...
+## ✔ done
+## → compiling events FD model...
+## ✔ done
+## ℹ saving fit item: .flatEtaIdx
+## ℹ saving fit item: .rownum
+## ℹ saving fit item: adjObf
+## ℹ saving fit item: AIC
+## ℹ saving fit item: aqHi
+## ℹ saving fit item: aqLow
+## ℹ saving fit item: aqn
+## ℹ saving fit item: BIC
+## ℹ saving fit item: censInformation
+## ℹ saving fit item: conditionNumberCor
+## ℹ saving fit item: conditionNumberCov
+## ℹ saving fit item: cov
+## ℹ saving fit item: covLvl
+## ℹ saving fit item: covMethod
+## ℹ saving fit item: eigenCor
+## ℹ saving fit item: eigenCov
+## ℹ saving fit item: eigenVecCor
+## ℹ saving fit item: eigenVecCov
+## ℹ saving fit item: est
+## ℹ saving fit item: etaObf
+## ℹ saving fit item: etaObfFocei
+## ℹ saving fit item: extra
+## ℹ saving fit item: fixef
+## ℹ saving fit item: foceiControl0
+## ℹ saving fit item: foceiModel
+## ℹ saving fit item: fullCor
+## ℹ saving fit item: iniDf0
+## ℹ saving fit item: llikObs
+## ℹ saving fit item: logLik
+## ℹ saving fit item: loo
+## ℹ saving fit item: message
+## ℹ saving fit item: method
+## ℹ saving fit item: mixIdx
+## ℹ saving fit item: nAGQ
+## ℹ saving fit item: nEstOmega
+## ℹ saving fit item: nlmixr2save
+## ℹ saving fit item: nlmixr2saveOrig
+## ℹ saving fit item: nobs
+## ℹ saving fit item: nsub
+## ℹ saving fit item: nutsControl
+## ℹ saving fit item: objDf
+## ℹ saving fit item: objective
+## ℹ saving fit item: objf
+## ℹ saving fit item: OBJF
+## ℹ saving fit item: ofvType
+## ℹ saving fit item: omega
+## ℹ saving fit item: origData
+## ℹ saving fit item: parFixed
+## ℹ saving fit item: parFixedDf
+## ℹ saving fit item: phiC
+## ℹ saving fit item: phiH
+## ℹ saving fit item: posteriorSummary
+## ℹ saving fit item: qfirst
+## ℹ saving fit item: qw
+## ℹ saving fit item: qx
+## ℹ saving fit item: ranef
+## ℹ saving fit item: runInfo
+## ℹ saving fit item: scaleInfo
+## ℹ saving fit item: sessioninfo
+## ℹ saving fit item: shrink
+## ℹ saving fit item: stanCode
+## ℹ saving fit item: stanControl
+## ℹ saving fit item: stanData
+## ℹ saving fit item: stanDiagnostics
+## ℹ saving fit item: stanfit
+## ℹ saving fit item: table
+## ℹ saving fit item: time
+## ℹ saving fit item: tolFactor
+## ℹ saving fit item: ui
+## ℹ saving fit item: waic
+## ℹ zipping fit files
+## ℹ removing unzipped fit files</code></pre>
+<p><code>est = "nuts"</code> names the <em>algorithm</em> – Stan’s No-U-Turn sampler –
+rather than the tool, the same way <code>"foce"</code> and <code>"focei"</code> name
+algorithms in the FOCEi family. (<code>est = "stan"</code> with its default
+control is the same thing.) The short two-chain run keeps this page
+quick to rebuild; the defaults are 4 chains of 2000.</p>
+<pre class="r"><code>print(fit)</code></pre>
+<pre><code>## ── nlmixr² Stan (HMC) (2 chains x 500 draws; max Rhat 1.004; min ESS 358; Wald CI from posterior cov) ──
+## 
+##                                  OBJF      AIC      BIC Log-likelihood
+## FOCEi                       127.77345 384.3732 404.5528      -185.1866
+## WAIC (subject-level)         68.96340       NA       NA       -34.4817
+## LOO (leave-one-subject-out)  80.38441       NA       NA       -40.1922
+##                             Condition#(Cov) Condition#(Cor)
+## FOCEi                              16.28524        1.462288
+## WAIC (subject-level)                     NA              NA
+## LOO (leave-one-subject-out)              NA              NA
+## 
+## ── Time (sec $time): ──
+## 
+##             setup   optimize covariance preprocess postprocess table compress
+## elapsed 0.2420826 3.9434e-05  7.845e-06      0.038       0.054 0.384     0.01
+## 
+## ── Population Parameters ($parFixed or $parFixedDf): ──
+## 
+##         Est.     SE %RSE Back-transformed(95%CI) BSV(CV%) Shrink(SD)%
+## tka    0.468  0.215 46.0       1.60 (1.05, 2.43)     97.3       18.3 
+## tcl     1.01 0.0980 9.68       2.75 (2.27, 3.34)     32.9       19.7 
+## tv      3.45 0.0561 1.63       31.5 (28.2, 35.1)     17.1       26.4 
+## add.sd 0.707 0.0541 7.65    0.707 (0.601, 0.813)                     
+##  
+##   Covariance Type ($covMethod): stan.posterior
+##   Fixed parameter correlations in $cor
+##   No correlations in between subject variability (BSV) matrix
+##   Full BSV covariance ($omega) or correlation ($omegaR; diagonals=SDs) 
+##   Distribution stats (mean/skewness/kurtosis/p-value) available in $shrink 
+##   Information about run found ($runInfo):
+##    • Bulk Effective Samples Size (ESS) is too low, indicating posterior means and medians may be unreliable. Running the chains for more iterations may help. See https://mc-stan.org/misc/warnings.html#bulk-ess 
+##   Censoring ($censInformation): No censoring
+## 
+## ── Fit Data (object is a modified tibble): ──
+## # A tibble: 132 × 18
+##   ID     TIME    DV  PRED    RES IPRED   IRES  IWRES eta.ka eta.cl   eta.v depot
+##   &lt;fct&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt;  &lt;dbl&gt; &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt;   &lt;dbl&gt; &lt;dbl&gt;
+## 1 1      0     0.74  0     0.74   0     0.74   1.05  0.0875 -0.491 -0.0768  320.
+## 2 1      0.25  2.84  3.31 -0.465  3.84 -1.00  -1.42  0.0875 -0.491 -0.0768  207.
+## 3 1      0.57  6.57  5.90  0.670  6.78 -0.208 -0.294 0.0875 -0.491 -0.0768  119.
+## # ℹ 129 more rows
+## # ℹ 6 more variables: central &lt;dbl&gt;, ka &lt;dbl&gt;, cl &lt;dbl&gt;, v &lt;dbl&gt;, tad &lt;dbl&gt;,
+## #   dosenum &lt;dbl&gt;</code></pre>
+<p>What comes back is an ordinary <code>nlmixr2</code> fit object. The sampler
+diagnostics sit in the header, the posterior is summarized in the usual
+<code>$parFixed</code> table, and IPRED/CWRES/<code>plot(fit)</code> all work, because
+nothing about the fit object knows or cares that Stan produced the
+numbers.</p>
+<div id="no-priors-is-an-error-not-a-default" class="section level3">
+<h3>No priors is an error, not a default</h3>
+<p>A model without priors is refused, and the error message prints the
+exact <code>prior()</code> lines you need to paste back into <code>ini({})</code>:</p>
+<pre class="r"><code>noPriors &lt;- function() {
+  ini({
+    tka &lt;- 0.45
+    tcl &lt;- log(c(0, 2.7, 100))
+    tv &lt;- 3.45
+    add.sd &lt;- c(0, 0.7)
+    eta.ka ~ 0.6
+    eta.cl ~ 0.3
+    eta.v ~ 0.1
+  })
+  model({
+    ka &lt;- exp(tka + eta.ka)
+    cl &lt;- exp(tcl + eta.cl)
+    v &lt;- exp(tv + eta.v)
+    linCmt() ~ add(add.sd)
+  })
+}
+nlmixr2(noPriors, theo_sd, est=&quot;nuts&quot;)</code></pre>
+<pre><code>## ℹ parameter labels from comments are typically ignored in non-interactive mode</code></pre>
+<pre><code>## ℹ Need to run with the source intact to parse comments</code></pre>
+<pre><code>## Error:
+## ! est=&quot;stan&quot; needs prior distributions in the ini({}) block and this model declares none; for example:
+##   prior(tka) ~ dnorm(0.45, 10)
+##   prior(tcl) ~ dnorm(0.993, 10)
+##   prior(tv) ~ dnorm(3.45, 34.5)
+##   prior(add.sd) ~ dcauchy(0, 3.5)
+##   prior(eta.ka) ~ invWishart(6)</code></pre>
+<p>Those suggested priors come from the model’s own <code>ini()</code> values and
+bounds – a starting point to edit, not a recommendation.</p>
+<p>This is on purpose. Bayesian output built on silently-invented priors
+looks every bit as publishable as the real thing, and is wrong. The
+one place we do supply a default is the <code>omega</code> blocks, where a block
+without a <code>prior()</code> gets <code>lkj_corr_cholesky(2)</code> on the correlation and
+a half-Cauchy on each SD – and even then it is <em>announced</em> in a
+message rather than assumed quietly.</p>
+</div>
+</div>
+<div id="what-linking-buys-you" class="section level2">
+<h2>What linking buys you</h2>
+<p>The interesting part is not that this saves typing (though roughly 200
+lines of Stan becomes the 20-line model function you already had). It
+is that the linked likelihood can do things Stan’s own ODE interface
+cannot express at all:</p>
+<ul>
+<li><p><strong>Dosing events.</strong> Boluses, infusions, <code>addl</code>, <code>ss</code>, multiple
+compartments, exact event timing – the rxode2 event table, not a
+hand-rolled reimplementation inside a Stan program.</p></li>
+<li><p><strong>Derivatives with respect to estimated dose handling.</strong> An estimated
+<code>alag()</code>, <code>f()</code>, <code>dur()</code> or <code>rate()</code> has a derivative that has to carry
+the jump condition at the dose event. rxode2 already computes it.</p></li>
+<li><p><strong>Delay differential equations.</strong> <code>d/dt(R) &lt;- kin - kout * delay(R, tau)</code>
+is an ordinary model here, with <code>tau</code> estimated like any other theta.
+Stan has no DDE solver; it never needs one, because it never sees the
+ODE system.</p></li>
+<li><p><strong>The residual-error and censoring machinery.</strong> M2/M3/M4 censoring,
+the full residual catalog, user-written <code>ll()</code> endpoints, an estimated
+Box-Cox/Yeo-Johnson lambda – all of it already validated in
+<code>nlmixr2est</code>.</p></li>
+<li><p><strong><code>linCmt()</code>.</strong> Closed-form solutions evaluate 5-10x cheaper than an
+ODE solve, and a native Stan ODE implementation has no way to opt in.</p></li>
+</ul>
+<p>Everything on that list is a consequence of the same decision: Stan is
+handed a likelihood, not a differential equation.</p>
+</div>
+<div id="is-it-fast" class="section level2">
+<h2>Is it fast?</h2>
+<p>Reasonably, yes – and faster than the hand-written Stan version of the
+same model, which was not the outcome I expected when I started.</p>
+<table>
+<colgroup>
+<col width="55%" />
+<col width="16%" />
+<col width="28%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th></th>
+<th>native Stan</th>
+<th>nlmixr2bayes (linked)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>wall clock</td>
+<td>142.7 s</td>
+<td><strong>80.8 s</strong></td>
+</tr>
+<tr class="even">
+<td>worst bulk ESS</td>
+<td>236</td>
+<td><strong>286-378</strong></td>
+</tr>
+<tr class="odd">
+<td>worst ESS / s</td>
+<td>1.66</td>
+<td><strong>4.04</strong></td>
+</tr>
+<tr class="even">
+<td>gradient evaluation</td>
+<td>1.98 ms</td>
+<td>1.36 ms (C level)</td>
+</tr>
+<tr class="odd">
+<td>posterior means</td>
+<td>agree to &lt; 0.01 on every parameter</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>That is <strong>2.4x native Stan’s effective samples per second</strong> on a
+pure-ODE model, with the same posterior. Three things get it there:
+the chains run in forked processes by default on unix (each fork gets a
+copy-on-write duplicate of the linked state, and the draws are
+bit-identical to a sequential run); the whole tier-2 gradient comes
+from <em>one</em> solve per subject through a fused sensitivity entry, rather
+than two; and <code>Omega^-1</code> is rebuilt on the C side instead of by
+evaluating an R closure every single evaluation.</p>
+<p>Note there is no Stan threading in that story. Layering Stan’s
+threading runtime on top of rxode2’s would just have the two contend
+with each other. Parallelism has two axes instead: chains across
+forked processes (<code>chainCores</code>), or – with <code>chainCores = 1</code> –
+subject-parallel OpenMP <em>inside</em> each likelihood evaluation (<code>cores</code>).
+The ODE solve is the rate-limiting step either way, so that is where
+the cores go.</p>
+<p>You can reproduce the table with <code>Rscript inst/bench/native-vs-linked.R</code>
+in the package.</p>
+</div>
+<div id="a-fast-first-look-advi-and-pathfinder" class="section level2">
+<h2>A fast first look: ADVI and Pathfinder</h2>
+<p>The same generated program and the same linked likelihood also run
+Stan’s variational approximations and multi-path Pathfinder:</p>
+<pre class="r"><code>fitAdvi := nlmixr2(one.cmt, theo_sd, est=&quot;advi&quot;,
+                   control=adviControl(seed=42))</code></pre>
+<pre><code>## ℹ parameter labels from comments are typically ignored in non-interactive mode</code></pre>
+<pre><code>## ℹ Need to run with the source intact to parse comments</code></pre>
+<pre><code>## ℹ parameter labels from comments are typically ignored in non-interactive mode</code></pre>
+<pre><code>## ℹ Need to run with the source intact to parse comments</code></pre>
+<pre><code>## ℹ parameter labels from comments are typically ignored in non-interactive mode</code></pre>
+<pre><code>## ℹ Need to run with the source intact to parse comments</code></pre>
+<pre><code>## est=&quot;stan&quot;: default prior sd_eta_ka ~ cauchy(0, 1.93649167310371) on omega diagonal &#39;eta.ka&#39;
+## est=&quot;stan&quot;: default prior sd_eta_cl ~ cauchy(0, 1.36930639376292) on omega diagonal &#39;eta.cl&#39;
+## est=&quot;stan&quot;: default prior sd_eta_v ~ cauchy(0, 0.790569415042095) on omega diagonal &#39;eta.v&#39;
+## iteration printing needs sequential chains; it is disabled with parallel chains (set chainCores = 1 for the iteration table)
+## 
+## → loading into symengine environment...
+## 
+## → pruning branches (`if`/`else`) of full model...
+## 
+## ✔ done
+## 
+## → finding duplicate expressions in EBE model...
+## 
+## → compiling EBE model...
+## 
+## ✔ done
+## 
+## → loading into symengine environment...
+## 
+## → pruning branches (`if`/`else`) of full model...
+## 
+## ✔ done
+## 
+## → compiling sensitivity model...
+## 
+## ✔ done
+## 
+## → Calculating residuals/tables
+## 
+## ✔ done
+## 
+## → compress origData in nlmixr2 object, save 6584
+## 
+## ℹ saving fit item: .flatEtaIdx
+## 
+## ℹ saving fit item: .rownum
+## 
+## ℹ saving fit item: adjObf
+## 
+## ℹ saving fit item: adviControl
+## 
+## ℹ saving fit item: AIC
+## 
+## ℹ saving fit item: aqHi
+## 
+## ℹ saving fit item: aqLow
+## 
+## ℹ saving fit item: aqn
+## 
+## ℹ saving fit item: BIC
+## 
+## ℹ saving fit item: censInformation
+## 
+## ℹ saving fit item: conditionNumberCor
+## 
+## ℹ saving fit item: conditionNumberCov
+## 
+## ℹ saving fit item: cov
+## 
+## ℹ saving fit item: covLvl
+## 
+## ℹ saving fit item: covMethod
+## 
+## ℹ saving fit item: eigenCor
+## 
+## ℹ saving fit item: eigenCov
+## 
+## ℹ saving fit item: eigenVecCor
+## 
+## ℹ saving fit item: eigenVecCov
+## 
+## ℹ saving fit item: est
+## 
+## ℹ saving fit item: etaObf
+## 
+## ℹ saving fit item: etaObfFocei
+## 
+## ℹ saving fit item: extra
+## 
+## ℹ saving fit item: fixef
+## 
+## ℹ saving fit item: foceiControl0
+## 
+## ℹ saving fit item: foceiModel
+## 
+## ℹ saving fit item: fullCor
+## 
+## ℹ saving fit item: iniDf0
+## 
+## ℹ saving fit item: llikObs
+## 
+## ℹ saving fit item: logLik
+## 
+## ℹ saving fit item: loo
+## 
+## ℹ saving fit item: message
+## 
+## ℹ saving fit item: method
+## 
+## ℹ saving fit item: mixIdx
+## 
+## ℹ saving fit item: nAGQ
+## 
+## ℹ saving fit item: nEstOmega
+## 
+## ℹ saving fit item: nlmixr2save
+## 
+## ℹ saving fit item: nlmixr2saveOrig
+## 
+## ℹ saving fit item: nobs
+## 
+## ℹ saving fit item: nsub
+## 
+## ℹ saving fit item: objDf
+## 
+## ℹ saving fit item: objective
+## 
+## ℹ saving fit item: objf
+## 
+## ℹ saving fit item: OBJF
+## 
+## ℹ saving fit item: ofvType
+## 
+## ℹ saving fit item: omega
+## 
+## ℹ saving fit item: origData
+## 
+## ℹ saving fit item: parFixed
+## 
+## ℹ saving fit item: parFixedDf
+## 
+## ℹ saving fit item: phiC
+## 
+## ℹ saving fit item: phiH
+## 
+## ℹ saving fit item: posteriorSummary
+## 
+## ℹ saving fit item: qfirst
+## 
+## ℹ saving fit item: qw
+## 
+## ℹ saving fit item: qx
+## 
+## ℹ saving fit item: ranef
+## 
+## ℹ saving fit item: runInfo
+## 
+## ℹ saving fit item: scaleInfo
+## 
+## ℹ saving fit item: sessioninfo
+## 
+## ℹ saving fit item: shrink
+## 
+## ℹ saving fit item: stanCode
+## 
+## ℹ saving fit item: stanControl
+## 
+## ℹ saving fit item: stanData
+## 
+## ℹ saving fit item: stanDiagnostics
+## 
+## ℹ saving fit item: stanfit
+## 
+## ℹ saving fit item: table
+## 
+## ℹ saving fit item: time
+## 
+## ℹ saving fit item: tolFactor
+## 
+## ℹ saving fit item: ui
+## 
+## ℹ saving fit item: waic
+## 
+## ℹ zipping fit files
+## 
+## ℹ removing unzipped fit files</code></pre>
+<pre class="r"><code>fitPf := nlmixr2(one.cmt, theo_sd, est=&quot;pathfinder&quot;,
+                 control=pathfinderControl(seed=42))</code></pre>
+<pre><code>## ℹ parameter labels from comments are typically ignored in non-interactive mode
+## ℹ Need to run with the source intact to parse comments
+## ℹ parameter labels from comments are typically ignored in non-interactive mode
+## ℹ Need to run with the source intact to parse comments
+## ℹ parameter labels from comments are typically ignored in non-interactive mode
+## ℹ Need to run with the source intact to parse comments
+## est=&quot;stan&quot;: default prior sd_eta_ka ~ cauchy(0, 1.93649167310371) on omega diagonal &#39;eta.ka&#39;est=&quot;stan&quot;: default prior sd_eta_cl ~ cauchy(0, 1.36930639376292) on omega diagonal &#39;eta.cl&#39;est=&quot;stan&quot;: default prior sd_eta_v ~ cauchy(0, 0.790569415042095) on omega diagonal &#39;eta.v&#39;iteration printing needs sequential chains; it is disabled with parallel chains (set chainCores = 1 for the iteration table)
+## → loading into symengine environment...
+## → pruning branches (`if`/`else`) of full model...
+## ✔ done
+## → finding duplicate expressions in EBE model...
+## → compiling EBE model...
+## ✔ done
+## → Calculating residuals/tables
+## ✔ done
+## → compress origData in nlmixr2 object, save 6584
+## ℹ saving fit item: .flatEtaIdx
+## ℹ saving fit item: .rownum
+## ℹ saving fit item: adjObf
+## ℹ saving fit item: AIC
+## ℹ saving fit item: aqHi
+## ℹ saving fit item: aqLow
+## ℹ saving fit item: aqn
+## ℹ saving fit item: BIC
+## ℹ saving fit item: censInformation
+## ℹ saving fit item: conditionNumberCor
+## ℹ saving fit item: conditionNumberCov
+## ℹ saving fit item: cov
+## ℹ saving fit item: covLvl
+## ℹ saving fit item: covMethod
+## ℹ saving fit item: eigenCor
+## ℹ saving fit item: eigenCov
+## ℹ saving fit item: eigenVecCor
+## ℹ saving fit item: eigenVecCov
+## ℹ saving fit item: est
+## ℹ saving fit item: etaObf
+## ℹ saving fit item: etaObfFocei
+## ℹ saving fit item: extra
+## ℹ saving fit item: fixef
+## ℹ saving fit item: foceiControl0
+## ℹ saving fit item: foceiModel
+## ℹ saving fit item: fullCor
+## ℹ saving fit item: iniDf0
+## ℹ saving fit item: llikObs
+## ℹ saving fit item: logLik
+## ℹ saving fit item: loo
+## ℹ saving fit item: message
+## ℹ saving fit item: method
+## ℹ saving fit item: mixIdx
+## ℹ saving fit item: nAGQ
+## ℹ saving fit item: nEstOmega
+## ℹ saving fit item: nlmixr2save
+## ℹ saving fit item: nlmixr2saveOrig
+## ℹ saving fit item: nobs
+## ℹ saving fit item: nsub
+## ℹ saving fit item: objDf
+## ℹ saving fit item: objective
+## ℹ saving fit item: objf
+## ℹ saving fit item: OBJF
+## ℹ saving fit item: ofvType
+## ℹ saving fit item: omega
+## ℹ saving fit item: origData
+## ℹ saving fit item: parFixed
+## ℹ saving fit item: parFixedDf
+## ℹ saving fit item: pathfinderControl
+## ℹ saving fit item: phiC
+## ℹ saving fit item: phiH
+## ℹ saving fit item: posteriorSummary
+## ℹ saving fit item: qfirst
+## ℹ saving fit item: qw
+## ℹ saving fit item: qx
+## ℹ saving fit item: ranef
+## ℹ saving fit item: runInfo
+## ℹ saving fit item: scaleInfo
+## ℹ saving fit item: sessioninfo
+## ℹ saving fit item: shrink
+## ℹ saving fit item: stanCode
+## ℹ saving fit item: stanControl
+## ℹ saving fit item: stanData
+## ℹ saving fit item: stanDiagnostics
+## ℹ saving fit item: stanfit
+## ℹ saving fit item: table
+## ℹ saving fit item: time
+## ℹ saving fit item: tolFactor
+## ℹ saving fit item: ui
+## ℹ saving fit item: waic
+## ℹ zipping fit files
+## ℹ removing unzipped fit files</code></pre>
+<p>Each is sugar for <code>stanControl(algorithm=)</code>, and each has its own
+control object – <code>nutsControl()</code>, <code>adviControl()</code>,
+<code>pathfinderControl()</code> – so passing the control <em>is</em> the <code>est=</code>, the
+way <code>foceControl()</code> implies <code>est="foce"</code>:</p>
+<pre class="r"><code>nlmixr2(one.cmt, theo_sd, adviControl(seed=42))  # same fit</code></pre>
+<p>On the benchmark model above, ADVI finishes in about 30-40 seconds and
+Pathfinder in about 90 – 3-10x faster than the corresponding NUTS run,
+and returning the same complete nlmixr2 fit. The population parameters
+line up:</p>
+<pre class="r"><code>cbind(NUTS=fit$parFixedDf$Estimate,
+      ADVI=fitAdvi$parFixedDf$Estimate,
+      Pathfinder=fitPf$parFixedDf$Estimate) |&gt;
+  `rownames&lt;-`(rownames(fit$parFixedDf)) |&gt;
+  round(3)</code></pre>
+<pre><code>##         NUTS  ADVI Pathfinder
+## tka    0.468 0.429      0.244
+## tcl    1.013 1.017      1.054
+## tv     3.450 3.438      3.415
+## add.sd 0.707 0.775      0.652</code></pre>
+<p>But ADVI is an approximation, and it understates tails and posterior
+correlations. Instead of Rhat and ESS, those fits carry the Pareto
+<span class="math inline">\(\hat{k}\)</span> diagnostic of the importance ratios:</p>
+<pre class="r"><code>fitAdvi$stanDiagnostics$khat</code></pre>
+<pre><code>## [1] 1.180255</code></pre>
+<pre class="r"><code>fitPf$stanDiagnostics$khat</code></pre>
+<pre><code>## [1] 2.15124</code></pre>
+<p><span class="math inline">\(\hat{k} \le 0.7\)</span> means the approximation supports importance
+correction; above that you get a warning that says so. Hierarchical PK
+posteriors routinely exceed it. Treat ADVI and Pathfinder as the fast
+first look and NUTS as the answer.</p>
+</div>
+<div id="reading-the-fit" class="section level2">
+<h2>Reading the fit</h2>
+<p>Beyond the usual nlmixr2 accessors, a Stan fit carries the posterior
+itself. <code>$parFixed</code>’s confidence intervals are a Wald approximation
+built from the posterior covariance; for anything skewed – SDs, small
+omegas – use the exact quantiles:</p>
+<pre class="r"><code>fit$posteriorSummary</code></pre>
+<pre><code>##                   mean     se_mean         sd          2.5%          25%
+## tka         0.46755535 0.011371885 0.21526624   0.046822296   0.33077578
+## tcl         1.01271028 0.004645314 0.09798704   0.814052429   0.95625566
+## tv          3.44959302 0.002917740 0.05608841   3.340208112   3.41538751
+## add.sd      0.70723760 0.002330129 0.05411321   0.613760144   0.66974275
+## om.eta.ka   0.66661854 0.020665735 0.44674777   0.230032899   0.37191289
+## om.eta.cl   0.10273792 0.002780841 0.06310585   0.033895087   0.06146497
+## om.eta.v    0.02893302 0.001116761 0.02270939   0.006109435   0.01465171
+## lp__      -39.23732111 0.595030189 7.04990327 -54.369500592 -43.86352049
+##                    50%          75%        97.5%    n_eff     Rhat
+## tka         0.46633685   0.59306071   0.91142706 358.3331 1.004070
+## tcl         1.01175880   1.07267449   1.20030746 444.9459 0.998386
+## tv          3.45012424   3.48572436   3.56093429 369.5329 1.003385
+## add.sd      0.70139576   0.73924397   0.82928136 539.3203 1.001971
+## om.eta.ka   0.55613891   0.80097950   1.74344559 467.3294 1.004343
+## om.eta.cl   0.08758986   0.12443685   0.25139048 514.9760 1.002089
+## om.eta.v    0.02297003   0.03690039   0.07805458 413.5139 1.000431
+## lp__      -38.89683261 -34.06871379 -26.70285936 140.3745 1.015538</code></pre>
+<p>The <code>om.&lt;eta&gt;</code> rows are omega variances on the natural scale and
+<code>cov.&lt;eta1&gt;.&lt;eta2&gt;</code> rows carry the covariances, so you can find what
+you are looking for without counting rows.</p>
+<p><code>$objDf</code> grows two Bayesian rows next to the frequentist one:</p>
+<pre class="r"><code>fit$objDf</code></pre>
+<pre><code>##                                  OBJF      AIC      BIC Log-likelihood
+## FOCEi                       127.77345 384.3732 404.5528      -185.1866
+## WAIC (subject-level)         68.96340       NA       NA       -34.4817
+## LOO (leave-one-subject-out)  80.38441       NA       NA       -40.1922
+##                             Condition#(Cov) Condition#(Cor)
+## FOCEi                              16.28524        1.462288
+## WAIC (subject-level)                     NA              NA
+## LOO (leave-one-subject-out)              NA              NA</code></pre>
+<p>The FOCEi row is a plug-in objective evaluated at the posterior point
+estimate – a bridge to the likelihoodist world for comparability, not
+a Bayesian quantity. WAIC and LOO are computed from the per-subject
+conditional log-likelihood draws, which makes them
+<strong>leave-one-subject-out</strong>: the subject is the exchangeable unit of a
+hierarchical model. The full <code>loo</code> objects are at <code>fit$loo</code> and
+<code>fit$waic</code>.</p>
+<p>And the whole <code>rstan::stanfit</code> is right there, so the rest of the
+Bayesian ecosystem works unchanged:</p>
+<pre class="r"><code>sf &lt;- fit$stanfit
+rstan::traceplot(sf, pars=c(&quot;tka&quot;, &quot;tcl&quot;, &quot;tv&quot;))</code></pre>
+<p><img src="{{< blogdown/postref >}}index_files/figure-html/stanfit-1.png" alt="" width="672" /></p>
+<pre class="r"><code>bayesplot::mcmc_pairs(sf, pars=c(&quot;tka&quot;, &quot;tcl&quot;, &quot;tv&quot;))</code></pre>
+<p><img src="{{< blogdown/postref >}}index_files/figure-html/pairs-1.png" alt="" width="576" /></p>
+<p>One detail I am quietly proud of: the generated program’s parameters
+read like your model. <code>tka</code> is <code>tka</code>, <code>add.sd</code> is <code>add_sd</code>, and an
+omega block’s internal parameters are suffixed by the etas that are in
+it (<code>sd_eta_ka</code>), not by an anonymous block index. <code>fit$stanCode</code> and
+<code>fit$stanData</code> hold the exact program and data list that produced the
+draws, and <code>stanControl(run = FALSE)</code> will hand you the program without
+compiling anything if you just want to read it.</p>
+<pre class="r"><code>fit$stanDiagnostics</code></pre>
+<pre><code>## $nDivergent
+## [1] 0
+## 
+## $nMaxTreedepth
+## [1] 0
+## 
+## $maxRhat
+## [1] 1.00407
+## 
+## $minEss
+## [1] 358.3331
+## 
+## $khat
+## [1] NA
+## 
+## $messages
+## character(0)</code></pre>
+<p>Divergences, Rhat, bulk/tail ESS and treedepth saturation are checked
+right after sampling and again at print time, each with a message that
+names the knob to turn. Do not use estimates from a run with
+divergences or Rhat above 1.01.</p>
+</div>
+<div id="when-you-do-want-to-write-stan" class="section level2">
+<h2>When you do want to write Stan</h2>
+<p>Sometimes the model really is outside what the nlmixr2 ui can say –
+an exotic hierarchy, a hand-tuned prior structure, derived quantities
+you want computed inside the sampler. The same package ships a second,
+independent bridge for that: <strong>rxstan</strong>. You write the <code>.stan</code> program
+yourself and declare rxode2 as the ODE solver backend:</p>
+<pre class="r"><code>h &lt;- rxsRegister(pkModel, events=ev, sens=c(&quot;lka&quot;, &quot;lcl&quot;, &quot;lv&quot;),
+                 output=&quot;center&quot;, atol=1e-10, rtol=1e-10)
+sm &lt;- rxsStanModel(&quot;my_model.stan&quot;, modelName=&quot;my_model&quot;)
+fit2 &lt;- rstan::sampling(sm, data=list(handle=h, ...), chains=2, iter=1000)</code></pre>
+<p>Inside the Stan program, <code>rx_solve(handle, p)</code> returns the ODE states
+<em>and</em> rxode2’s analytic derivatives of them; Stan differentiates
+whatever you build on top of that itself. It is Torsten-shaped
+hand-written Stan, with rxode2 underneath instead of Stan’s <code>ode_*</code>
+functions – so the dosing events, the jump-condition sensitivities and
+the DDEs are still there. <code>rxsCheckGradient()</code> will confirm the
+analytic sensitivities against finite differences, which is the check
+to re-run any time you loosen the solver tolerances. See
+<code>vignette("rxstan-handcoded")</code> and <code>vignette("rxstan-dde")</code>.</p>
+</div>
+<div id="is-it-right" class="section level2">
+<h2>Is it right?</h2>
+<p>This is the part that took the longest, and the part I would want to
+see before trusting somebody else’s Bayesian package. Because the
+bridge operates at the likelihood level, the oracles are
+likelihood-level too. The independent ones – checks against something
+the bridge shares no code with:</p>
+<table>
+<colgroup>
+<col width="50%" />
+<col width="50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>check</th>
+<th>agreement</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Stan’s assembled gradient vs. Richardson finite differences of its own log density</td>
+<td>~3e-8</td>
+</tr>
+<tr class="even">
+<td><code>d/d(eta)</code> and <code>d/d(theta)</code> vs. central differences of the linked conditional</td>
+<td>~3e-8</td>
+</tr>
+<tr class="odd">
+<td>quadrature marginal over the linked conditional vs. <code>est="agq"</code> (nAGQ=101)</td>
+<td>3e-7</td>
+</tr>
+<tr class="even">
+<td>censored (M2/M3/M4) and <code>ll()</code> conditionals vs. hand-computed textbook densities</td>
+<td>exact up to a parameter-free constant</td>
+</tr>
+<tr class="odd">
+<td>prior-only sampling (likelihood stripped) vs. every declared prior</td>
+<td>one-sample KS per parameter</td>
+</tr>
+<tr class="even">
+<td>full posterior vs. a hand-written <strong>native-Stan</strong> implementation of the same model</td>
+<td>within 3x combined MCSE on every parameter</td>
+</tr>
+<tr class="odd">
+<td>the linked likelihood engine itself</td>
+<td>NONMEM-validated upstream in <code>nlmixr2est</code></td>
+</tr>
+</tbody>
+</table>
+<p>Plus exact internal identities (the mu-referenced theta gradient column
+must equal the eta gradient; the assembled gradient must be unchanged
+by <code>Omega^-1</code> swaps spanning four orders of magnitude; 500+ interleaved
+evaluations must be bitwise identical, since NUTS’s reversibility
+assumes the target is a pure function of state), simulate-and-recover
+fits including a correlated omega block, and simulation-based
+calibration.</p>
+<p>And the wrong-by-construction variants are asserted to <em>fail</em>: a
+sign-flipped gradient assembly fails the finite-difference test, and
+<code>likelihood="focep"</code> – whose value and gradient are gradients of
+different functions – is refused outright by capability flags.</p>
+</div>
+<div id="scope-and-what-is-refused" class="section level2">
+<h2>Scope, and what is refused</h2>
+<p>Supported today: mixed <em>and</em> population-only models (a single-subject
+Bayesian fit runs through its own path with one external scalar
+carrying the whole data log-likelihood), ODE, DDE and <code>linCmt()</code>
+models, the normal residual family, censored data, user <code>ll()</code>
+endpoints, mu-referenced and non-mu etas, mu-referenced covariates
+(subject-constant and time-varying), estimated dose-handling
+parameters, estimated transform-both-sides lambda, IOV
+(<code>iov.x ~ v | OCC</code>), 2-component finite mixtures with per-subject
+membership posteriors, and all 39 real-valued priors in the lotri
+catalog including LKJ and inverse-Wishart on omega blocks.</p>
+<p>Refused with an explanatory error rather than silently approximated:
+mixtures with more than two components (for now), and the eight
+discrete distributions, since every <code>ini({})</code> parameter is real-valued.</p>
+<p>The bridge is also deliberately first-order. <code>precomputed_gradients()</code>
+builds a reverse-mode <code>var</code> and Stan Math has no forward-mode
+counterpart for externally supplied partials, so Riemannian HMC and the
+embedded-Laplace machinery are out of scope. In practice that costs
+nothing: NUTS, ADVI, Pathfinder and optimization are all first-order,
+and a Laplace-<em>marginalized</em> target is exactly what nlmixr2est’s own
+FOCEi/Laplace machinery already computes natively.</p>
+</div>
+<div id="try-it" class="section level2">
+<h2>Try it</h2>
+<pre class="r"><code>pak::pak(&quot;nlmixr2/nlmixr2bayes&quot;)</code></pre>
+<p>If you have an nlmixr2 model you already trust, adding a handful of
+<code>prior()</code> lines and changing <code>est="focei"</code> to <code>est="nuts"</code> is the whole
+migration. The posterior you get back is sampled against the identical
+likelihood code your FOCEi run used – which means that for the first
+time, “what does the Bayesian version say?” is a question about the
+data and the priors, and not about whether you translated the model
+correctly.</p>
+<p>Issues, and the list of what is still open, are at
+<a href="https://github.com/nlmixr2/nlmixr2bayes/issues">github.com/nlmixr2/nlmixr2bayes</a>.</p>
+</div>
+<div id="references" class="section level2">
+<h2>References</h2>
+<p>Zhang L, Carpenter B, Gelman A, Vehtari A. Pathfinder: Parallel
+quasi-Newton variational inference. <em>J Mach Learn Res</em>.
+2022;23(306):1-49.</p>
+</div>

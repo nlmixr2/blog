@@ -1,7 +1,7 @@
 ---
 title: nlmixr2bayes -- Stan, without rewriting your model
 author: Matthew Fidler
-date: '2026-09-29'
+date: '2026-12-22'
 slug: []
 categories: [nlmixr2, nlmixr2bayes, stan, bayes]
 tags: []
