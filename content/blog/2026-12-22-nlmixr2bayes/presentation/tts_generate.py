@@ -41,13 +41,15 @@ TAG    = ""
 # Continuity across slides comes from recording ONE take (see single_take()),
 # so stability can be lower here and let more expression through; style is what
 # gives the read its smile.
-VOICE_SETTINGS = {"stability": 0.35, "similarity_boost": 0.75,
-                  "style": 0.55, "use_speaker_boost": True,
+# Settings the user picked by ear on the priors deck (2026-12-16): expression,
+# not pace, is what lifts the read.
+VOICE_SETTINGS = {"stability": 0.15, "similarity_boost": 0.65,
+                  "style": 0.95, "use_speaker_boost": True,
                   # Pace is controlled HERE and nowhere else: per-word re-timing
                   # in post (TERM_* below) made the read sound processed AND
                   # mispronounced FOCEI, so it is off.
                   #
-                  # 1.0 is the default now.  1.13 is the practical pronunciation
+                  # 1.04 is the default now.  1.13 is the practical pronunciation
                   # ceiling (above it spelled-out names break down -- a short
                   # sample will NOT show this, only a full ~4,700-character
                   # script has enough chances to fail):
@@ -58,7 +60,7 @@ VOICE_SETTINGS = {"stability": 0.35, "similarity_boost": 0.75,
                   # sounded rushed and nervous, so speed is no longer pushed
                   # toward that ceiling -- 1.0 reads calmer even though 1.13
                   # was technically "clean".
-                  "speed": 1.0}
+                  "speed": 1.04}
 
 # Pitch shifting made it sound less like the real voice, so it is off.
 PITCH = 1.0
@@ -165,6 +167,10 @@ SAY = [
     (r"\bbobyqa\b",          "B-O-B-Y-Q-A"),
     (r"\bnlmixr2\b",         "N L mixer two"),
     (r"\brxode2\b",          "RXODE2"),
+    (r"\bnlme\b",            "N-L-M-E"),
+    (r"\bLaplace\b",         "La place"),   # not the French "plahss"
+    (r"\bWisharts\b",        "Wish-arts"),
+    (r"\bWishart\b",         "Wish-art"),
     (r"\bn1qn1\b",           "N one Q N one"),
     (r"\bnlminb\b",          "N-L-M-I-N-B"),
     (r"L-BFGS-B3c|\blbfgsb3c\b", "L B F G S B three C"),
