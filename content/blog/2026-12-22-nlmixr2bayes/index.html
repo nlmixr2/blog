@@ -9,7 +9,12 @@ tags: []
 
 
 
-<p>Bayesian estimation is the feature we have been asked about the
+<p>The <a href="https://blog.nlmixr2.org/blog/2026-12-14-priors/">last post</a> put
+priors in <code>ini({})</code> and used them with FOCEi and friends to get <em>maximum
+a posteriori</em> (MAP) estimates: the mode of the posterior, plus a
+standard error from the curvature there. This post takes the same
+<code>prior()</code> lines and samples the whole posterior.</p>
+<p>Full Bayesian estimation is the feature we have been asked about the
 longest, and the one we have been slowest to give you. Until now the
 answer was some version of “write it again in Stan” – hand-code the
 model with <a href="https://metrumresearchgroup.github.io/Torsten/">Torsten</a>,
@@ -31,7 +36,7 @@ pak::pak(&quot;nlmixr2/nlmixr2bayes&quot;)</code></pre>
 <div id="your-model-plus-priors" class="section level2">
 <h2>Your model, plus priors</h2>
 <p>Here is the theophylline model you have seen in every one of these
-posts. The only thing that is new is the <code>prior()</code> lines in <code>ini({})</code>:</p>
+posts, with <code>prior()</code> lines written just as they were last time:</p>
 <pre class="r"><code>library(nlmixr2)</code></pre>
 <pre><code>## Registered S3 method overwritten by &#39;minqa&#39;:
 ##   method      from     
@@ -76,12 +81,24 @@ one.cmt &lt;- function() {
     linCmt() ~ add(add.sd)
   })
 }</code></pre>
-<p>Priors live next to the parameters they describe, in the same
-<code>lotri</code>/<code>rxode2</code> syntax as everything else in the <code>ini({})</code> block. The
-distribution catalog is deliberately one-to-one with Stan’s – all 39
-real-valued distributions – so <code>dnorm()</code>, <code>dcauchy()</code>, <code>dbeta()</code>,
-<code>invWishart()</code> and friends mean exactly what Stan means by them. You
-can see the whole list with <code>lotri::lotriPriorDists()</code>.</p>
+<p>The <a href="https://blog.nlmixr2.org/blog/2026-12-14-priors/">priors post</a>
+covers the syntax, so I won’t repeat it here. What changes with Stan
+is what the priors can be, and how the ones on omegas are read:</p>
+<ul>
+<li><p><strong>The whole catalog works.</strong> The distributions are deliberately
+one-to-one with Stan’s – all 39 real-valued ones in
+<code>lotri::lotriPriorDists()</code> – and each means exactly what Stan means
+by it.</p></li>
+<li><p><strong><code>invWishart()</code> is always Stan’s.</strong> Last time, <code>invWishart(20)</code> on
+an omega was centered on that omega, as in NONMEM’s <code>$PRIOR NWPRI</code>,
+unless a Cauchy prior switched the convention. Here there is only one
+reading: the omega’s <code>ini()</code> value is the <em>scale matrix</em>, as in the
+<code>"general"</code> convention. If you carry over a model that relied on the
+NWPRI reading, that line now means something different, and you need
+to reset the scale.</p></li>
+<li><p><strong>Normal priors on omega values</strong> (<code>om.eta.ka ~ 0.01</code>) are refused
+for now.</p></li>
+</ul>
 <p>Fitting is one call:</p>
 <pre class="r"><code>fit := nlmixr2(one.cmt, theo_sd, est=&quot;nuts&quot;,
                control=nutsControl(seed=42, chains=2, iter=1000))</code></pre>
@@ -268,8 +285,9 @@ nothing about the fit object knows or cares that Stan produced the
 numbers.</p>
 <div id="no-priors-is-an-error-not-a-default" class="section level3">
 <h3>No priors is an error, not a default</h3>
-<p>A model without priors is refused, and the error message prints the
-exact <code>prior()</code> lines you need to paste back into <code>ini({})</code>:</p>
+<p>With FOCEi, leaving the priors out just gives you maximum likelihood.
+Here a model without priors is refused, and the error message prints
+the exact <code>prior()</code> lines you need to paste back into <code>ini({})</code>:</p>
 <pre class="r"><code>noPriors &lt;- function() {
   ini({
     tka &lt;- 0.45
@@ -304,7 +322,8 @@ looks every bit as publishable as the real thing, and is wrong. The
 one place we do supply a default is the <code>omega</code> blocks, where a block
 without a <code>prior()</code> gets <code>lkj_corr_cholesky(2)</code> on the correlation and
 a half-Cauchy on each SD – and even then it is <em>announced</em> in a
-message rather than assumed quietly.</p>
+message rather than assumed quietly. A MAP fit of the same model has no
+such omega prior, which is worth remembering when you compare the two.</p>
 </div>
 </div>
 <div id="what-linking-buys-you" class="section level2">
@@ -898,7 +917,9 @@ FOCEi/Laplace machinery already computes natively.</p>
 <pre class="r"><code>pak::pak(&quot;nlmixr2/nlmixr2bayes&quot;)</code></pre>
 <p>If you have an nlmixr2 model you already trust, adding a handful of
 <code>prior()</code> lines and changing <code>est="focei"</code> to <code>est="nuts"</code> is the whole
-migration. The posterior you get back is sampled against the identical
+migration. If you added the priors after the
+<a href="https://blog.nlmixr2.org/blog/2026-12-14-priors/">last post</a>, check any
+omega priors against the notes above, and the rest is changing <code>est</code>. The posterior you get back is sampled against the identical
 likelihood code your FOCEi run used – which means that for the first
 time, “what does the Bayesian version say?” is a question about the
 data and the priors, and not about whether you translated the model

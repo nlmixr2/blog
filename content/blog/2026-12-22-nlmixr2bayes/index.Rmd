@@ -11,7 +11,13 @@ tags: []
 knitr::opts_chunk$set(echo = TRUE, eval = TRUE)
 ```
 
-Bayesian estimation is the feature we have been asked about the
+The [last post](https://blog.nlmixr2.org/blog/2026-12-14-priors/) put
+priors in `ini({})` and used them with FOCEi and friends to get *maximum
+a posteriori* (MAP) estimates: the mode of the posterior, plus a
+standard error from the curvature there. This post takes the same
+`prior()` lines and samples the whole posterior.
+
+Full Bayesian estimation is the feature we have been asked about the
 longest, and the one we have been slowest to give you. Until now the
 answer was some version of "write it again in Stan" -- hand-code the
 model with [Torsten](https://metrumresearchgroup.github.io/Torsten/),
@@ -39,7 +45,7 @@ pak::pak("nlmixr2/nlmixr2bayes")
 ## Your model, plus priors
 
 Here is the theophylline model you have seen in every one of these
-posts. The only thing that is new is the `prior()` lines in `ini({})`:
+posts, with `prior()` lines written just as they were last time:
 
 ```{r oneCmt}
 library(nlmixr2)
@@ -68,12 +74,25 @@ one.cmt <- function() {
 }
 ```
 
-Priors live next to the parameters they describe, in the same
-`lotri`/`rxode2` syntax as everything else in the `ini({})` block. The
-distribution catalog is deliberately one-to-one with Stan's -- all 39
-real-valued distributions -- so `dnorm()`, `dcauchy()`, `dbeta()`,
-`invWishart()` and friends mean exactly what Stan means by them. You
-can see the whole list with `lotri::lotriPriorDists()`.
+The [priors post](https://blog.nlmixr2.org/blog/2026-12-14-priors/)
+covers the syntax, so I won't repeat it here. What changes with Stan
+is what the priors can be, and how the ones on omegas are read:
+
+- **The whole catalog works.** The distributions are deliberately
+  one-to-one with Stan's -- all 39 real-valued ones in
+  `lotri::lotriPriorDists()` -- and each means exactly what Stan means
+  by it.
+
+- **`invWishart()` is always Stan's.** Last time, `invWishart(20)` on
+  an omega was centered on that omega, as in NONMEM's `$PRIOR NWPRI`,
+  unless a Cauchy prior switched the convention. Here there is only one
+  reading: the omega's `ini()` value is the *scale matrix*, as in the
+  `"general"` convention. If you carry over a model that relied on the
+  NWPRI reading, that line now means something different, and you need
+  to reset the scale.
+
+- **Normal priors on omega values** (`om.eta.ka ~ 0.01`) are refused
+  for now.
 
 Fitting is one call:
 
@@ -100,8 +119,9 @@ numbers.
 
 ### No priors is an error, not a default
 
-A model without priors is refused, and the error message prints the
-exact `prior()` lines you need to paste back into `ini({})`:
+With FOCEi, leaving the priors out just gives you maximum likelihood.
+Here a model without priors is refused, and the error message prints
+the exact `prior()` lines you need to paste back into `ini({})`:
 
 ```{r noPriors, error=TRUE}
 noPriors <- function() {
@@ -132,7 +152,8 @@ looks every bit as publishable as the real thing, and is wrong. The
 one place we do supply a default is the `omega` blocks, where a block
 without a `prior()` gets `lkj_corr_cholesky(2)` on the correlation and
 a half-Cauchy on each SD -- and even then it is *announced* in a
-message rather than assumed quietly.
+message rather than assumed quietly. A MAP fit of the same model has no
+such omega prior, which is worth remembering when you compare the two.
 
 ## What linking buys you
 
@@ -393,7 +414,9 @@ pak::pak("nlmixr2/nlmixr2bayes")
 
 If you have an nlmixr2 model you already trust, adding a handful of
 `prior()` lines and changing `est="focei"` to `est="nuts"` is the whole
-migration. The posterior you get back is sampled against the identical
+migration. If you added the priors after the
+[last post](https://blog.nlmixr2.org/blog/2026-12-14-priors/), check any
+omega priors against the notes above, and the rest is changing `est`. The posterior you get back is sampled against the identical
 likelihood code your FOCEi run used -- which means that for the first
 time, "what does the Bayesian version say?" is a question about the
 data and the priors, and not about whether you translated the model
