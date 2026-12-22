@@ -76,23 +76,24 @@ one.cmt <- function() {
 
 The [priors post](https://blog.nlmixr2.org/blog/2026-12-14-priors/)
 covers the syntax, so I won't repeat it here. What changes with Stan
-is what the priors can be, and how the ones on omegas are read:
+is mostly how the priors on omegas are read:
 
-- **The whole catalog works.** The distributions are deliberately
-  one-to-one with Stan's -- all 39 real-valued ones in
-  `lotri::lotriPriorDists()` -- and each means exactly what Stan means
-  by it.
+- **The distributions are Stan's own.** The real-valued ones in
+  `lotri::lotriPriorDists()` are deliberately one-to-one with Stan's,
+  and each means exactly what Stan means by it.
 
 - **`invWishart()` is always Stan's.** Last time, `invWishart(20)` on
   an omega was centered on that omega, as in NONMEM's `$PRIOR NWPRI`,
   unless a Cauchy prior switched the convention. Here there is only one
   reading: the omega's `ini()` value is the *scale matrix*, as in the
-  `"general"` convention. If you carry over a model that relied on the
+  `"general"` convention, unless you give the scale yourself, as in
+  `invWishart(20, 0.9)`. If you carry over a model that relied on the
   NWPRI reading, that line now means something different, and you need
   to reset the scale.
 
-- **Normal priors on omega values** (`om.eta.ka ~ 0.01`) are refused
-  for now.
+- **Omega priors have to be matrix priors**: inverse-Wishart, Wishart or
+  LKJ. Normal priors on omega values (`om.eta.ka ~ 0.01`) and other
+  univariate priors on omegas are refused for now.
 
 Fitting is one call:
 
@@ -145,7 +146,9 @@ nlmixr2(noPriors, theo_sd, est="nuts")
 ```
 
 Those suggested priors come from the model's own `ini()` values and
-bounds -- a starting point to edit, not a recommendation.
+bounds -- a starting point to edit, not a recommendation. That goes
+double for the `invWishart()` line: it takes the `ini()` omega as its
+scale, so its mode is well below that omega.
 
 This is on purpose. Bayesian output built on silently-invented priors
 looks every bit as publishable as the real thing, and is wrong. The
@@ -391,8 +394,8 @@ endpoints, mu-referenced and non-mu etas, mu-referenced covariates
 (subject-constant and time-varying), estimated dose-handling
 parameters, estimated transform-both-sides lambda, IOV
 (`iov.x ~ v | OCC`), 2-component finite mixtures with per-subject
-membership posteriors, and all 39 real-valued priors in the lotri
-catalog including LKJ and inverse-Wishart on omega blocks.
+membership posteriors, and the real-valued priors in the lotri
+catalog, including LKJ and inverse-Wishart on omega blocks.
 
 Refused with an explanatory error rather than silently approximated:
 mixtures with more than two components (for now), and the eight

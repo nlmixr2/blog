@@ -83,21 +83,22 @@ one.cmt &lt;- function() {
 }</code></pre>
 <p>The <a href="https://blog.nlmixr2.org/blog/2026-12-14-priors/">priors post</a>
 covers the syntax, so I won’t repeat it here. What changes with Stan
-is what the priors can be, and how the ones on omegas are read:</p>
+is mostly how the priors on omegas are read:</p>
 <ul>
-<li><p><strong>The whole catalog works.</strong> The distributions are deliberately
-one-to-one with Stan’s – all 39 real-valued ones in
-<code>lotri::lotriPriorDists()</code> – and each means exactly what Stan means
-by it.</p></li>
+<li><p><strong>The distributions are Stan’s own.</strong> The real-valued ones in
+<code>lotri::lotriPriorDists()</code> are deliberately one-to-one with Stan’s,
+and each means exactly what Stan means by it.</p></li>
 <li><p><strong><code>invWishart()</code> is always Stan’s.</strong> Last time, <code>invWishart(20)</code> on
 an omega was centered on that omega, as in NONMEM’s <code>$PRIOR NWPRI</code>,
 unless a Cauchy prior switched the convention. Here there is only one
 reading: the omega’s <code>ini()</code> value is the <em>scale matrix</em>, as in the
-<code>"general"</code> convention. If you carry over a model that relied on the
+<code>"general"</code> convention, unless you give the scale yourself, as in
+<code>invWishart(20, 0.9)</code>. If you carry over a model that relied on the
 NWPRI reading, that line now means something different, and you need
 to reset the scale.</p></li>
-<li><p><strong>Normal priors on omega values</strong> (<code>om.eta.ka ~ 0.01</code>) are refused
-for now.</p></li>
+<li><p><strong>Omega priors have to be matrix priors</strong>: inverse-Wishart, Wishart or
+LKJ. Normal priors on omega values (<code>om.eta.ka ~ 0.01</code>) and other
+univariate priors on omegas are refused for now.</p></li>
 </ul>
 <p>Fitting is one call:</p>
 <pre class="r"><code>fit := nlmixr2(one.cmt, theo_sd, est=&quot;nuts&quot;,
@@ -316,7 +317,9 @@ nlmixr2(noPriors, theo_sd, est=&quot;nuts&quot;)</code></pre>
 ##   prior(add.sd) ~ dcauchy(0, 3.5)
 ##   prior(eta.ka) ~ invWishart(6)</code></pre>
 <p>Those suggested priors come from the model’s own <code>ini()</code> values and
-bounds – a starting point to edit, not a recommendation.</p>
+bounds – a starting point to edit, not a recommendation. That goes
+double for the <code>invWishart()</code> line: it takes the <code>ini()</code> omega as its
+scale, so its mode is well below that omega.</p>
 <p>This is on purpose. Bayesian output built on silently-invented priors
 looks every bit as publishable as the real thing, and is wrong. The
 one place we do supply a default is the <code>omega</code> blocks, where a block
@@ -899,8 +902,8 @@ endpoints, mu-referenced and non-mu etas, mu-referenced covariates
 (subject-constant and time-varying), estimated dose-handling
 parameters, estimated transform-both-sides lambda, IOV
 (<code>iov.x ~ v | OCC</code>), 2-component finite mixtures with per-subject
-membership posteriors, and all 39 real-valued priors in the lotri
-catalog including LKJ and inverse-Wishart on omega blocks.</p>
+membership posteriors, and the real-valued priors in the lotri
+catalog, including LKJ and inverse-Wishart on omega blocks.</p>
 <p>Refused with an explanatory error rather than silently approximated:
 mixtures with more than two components (for now), and the eight
 discrete distributions, since every <code>ini({})</code> parameter is real-valued.</p>
