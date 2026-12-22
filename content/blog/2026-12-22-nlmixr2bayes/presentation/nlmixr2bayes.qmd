@@ -6,7 +6,7 @@ institute: "On behalf of the [nlmixr2]{.nlmixr} team"
 # attached to it in markdown -- one placed before the first heading becomes a
 # separate blank slide.  reveal reads speaker notes from data-notes as well.
 title-slide-attributes:
-  data-notes: "Hi. Today I want to talk about Bayesian estimation in nlmixr2, and about a package called nlmixr2 bayes. The idea is one model definition allows both Stan and nlmixr2."
+  data-notes: "Today we are going to talk about Bayesian estimation in nlmixr2, and about a package called nlmixr2 bayes. Last time we added priors to a model and found the single most likely set of estimates. This time we keep the priors, and use Stan to sample the whole posterior."
 # Narration.  One clip per slide in audio/, bound and auto-advanced by the
 # vendored audio-slideshow plugin; its options live in
 # _extensions/audio-slideshow/_extension.yml.
@@ -371,15 +371,13 @@ the eta hierarchy, and the sampler itself.
 One model. One likelihood. One source of truth.
 :::
 
-## Priors are declared next to the parameters they describe
+## The `prior()` lines from last time now drive Stan
 
 ```r
 one.cmt <- function() {
   ini({
-    tka <- 0.45
-    tcl <- log(c(0, 2.7, 100))
-    tv <- 3.45
-    add.sd <- c(0, 0.7)
+    tka <- 0.45; tcl <- log(c(0, 2.7, 100))
+    tv <- 3.45; add.sd <- c(0, 0.7)
     eta.ka ~ 0.6; eta.cl ~ 0.3; eta.v ~ 0.1
     prior(tka) ~ dnorm(0.45, 1)
     prior(tcl) ~ dnorm(1, 1)
@@ -391,20 +389,23 @@ one.cmt <- function() {
 ```
 
 ::: {.smaller}
-All 39 real-valued distributions in the `lotri` catalog -- and the
-catalog is deliberately one-to-one with Stan's, so `dcauchy()` means
-what Stan means by it. `lotri::lotriPriorDists()` lists them.
+Each distribution in `lotri::lotriPriorDists()` means what Stan means by
+it. **Check omega priors:** `invWishart(nu)` reads the omega's `ini()`
+value as Stan's *scale matrix*, not as the center.
 :::
 
 ::: {.notes}
-This is the standard toy model with the four new prior lines.
+This is the standard toy model, and the prior lines are written just as
+they were last time, right next to the parameters they describe.
 
-Priors are right next to the parameters they describe, in the same
-syntax as everything else in the initialization block.
+The distributions are Stan's own, so each one means exactly what Stan
+means by it.
 
-The distribution catalog is deliberately one to one with Stan's -- all
-thirty nine real valued distributions.
-
+There is one thing to check. If you put a prior on the between subject
+variability last time, it was probably centered on your starting value.
+Stan reads that same line differently. It takes your starting value as
+a scale, not as the center. So look at those priors again before you
+reuse them.
 :::
 
 ## `est="nuts"` gives back an ordinary [nlmixr2]{.nlmixr} fit
@@ -448,11 +449,13 @@ usual par fixed table with all the other features of a nlmixr2 fit
 
 ```r
 nlmixr2(noPriors, theo_sd, est="nuts")
-#> Error: no priors declared; add prior() lines to ini({}), e.g.
-#>   prior(tka) ~ dnorm(0.45, 1)
-#>   prior(tcl) ~ dnorm(0.993, 1)
-#>   prior(tv) ~ dnorm(3.45, 1)
-#>   prior(add.sd) ~ dcauchy(0, 2.5)
+#> Error: est="stan" needs prior distributions in the ini({}) block
+#> and this model declares none; for example:
+#>   prior(tka) ~ dnorm(0.45, 10)
+#>   prior(tcl) ~ dnorm(0.993, 10)
+#>   prior(tv) ~ dnorm(3.45, 34.5)
+#>   prior(add.sd) ~ dcauchy(0, 3.5)
+#>   prior(eta.ka) ~ invWishart(6)
 ```
 
 ::: rule
@@ -466,14 +469,16 @@ correlation, half-Cauchy on each SD -- and even that is *announced* in a
 message rather than assumed quietly.
 
 ::: {.notes}
-Note that a model with no priors errors.
+Without priors, the usual fit simply gives you maximum likelihood.
+Here, a model with no priors is an error.
 
 However, the error message suggests prior lines to put in your
 initialization block, derived from the model's own starting values and
 bounds.
 
 The one place we do supply a default is on the omega blocks which will
-be announced when running the fit
+be announced when running the fit. Last time's fits had no such default,
+so remember that when you compare the two.
 :::
 
 ## 2. What linking buys you {.sectionbreak}
@@ -835,8 +840,8 @@ pak::pak("nlmixr2/nlmixr2bayes")
 ```
 
 - Add `prior()` lines to `ini({})`
+- Already added them? Check any omega priors
 - Change `est="focei"` to `est="nuts"`
-- That is the whole migration
 :::
 
 ::: {.column width="48%" .checks}
@@ -852,7 +857,9 @@ pak::pak("nlmixr2/nlmixr2bayes")
 So, to close.
 
 If you have an nlmixr2 model you already trust, adding
-prior lines changes the model to a bayesian one.
+prior lines changes the model to a bayesian one. If you added them last
+time, check the ones on the variability, and then change the estimation
+method.
 
 Which means that, for the first time, when you ask what does the
 Bayesian version say, you don't have to worry about your model being
