@@ -815,7 +815,7 @@ ADVI, Pathfinder and optimization are all first-order anyway.
 ::::
 
 ::: {.notes}
-Here is the scope, stated plainly.
+Here is the scope.
 
 Supported: mixed and population only models, differential equations,
 delay differential equations, closed form models, censoring, the
