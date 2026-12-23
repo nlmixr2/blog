@@ -31,8 +31,7 @@ Stan calls into that as an external function, receiving analytic
 gradients rather than autodiffing its way through a solver it wrote
 itself.</p>
 <p>One model. One likelihood. One source of truth.</p>
-<pre class="r"><code># install.packages(&quot;pak&quot;)
-pak::pak(&quot;nlmixr2/nlmixr2bayes&quot;)</code></pre>
+<pre class="r"><code>install.packages(&quot;nlmixr2bayes&quot;)</code></pre>
 <div id="your-model-plus-priors" class="section level2">
 <h2>Your model, plus priors</h2>
 <p>Here is the theophylline model you have seen in every one of these
@@ -917,7 +916,7 @@ FOCEi/Laplace machinery already computes natively.</p>
 </div>
 <div id="try-it" class="section level2">
 <h2>Try it</h2>
-<pre class="r"><code>pak::pak(&quot;nlmixr2/nlmixr2bayes&quot;)</code></pre>
+<pre class="r"><code>install.packages(&quot;nlmixr2bayes&quot;)</code></pre>
 <p>If you have an nlmixr2 model you already trust, adding a handful of
 <code>prior()</code> lines and changing <code>est="focei"</code> to <code>est="nuts"</code> is the whole
 migration. If you added the priors after the

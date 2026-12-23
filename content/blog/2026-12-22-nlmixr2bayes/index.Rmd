@@ -38,8 +38,7 @@ itself.
 One model. One likelihood. One source of truth.
 
 ```{r install, eval=FALSE}
-# install.packages("pak")
-pak::pak("nlmixr2/nlmixr2bayes")
+install.packages("nlmixr2bayes")
 ```
 
 ## Your model, plus priors
@@ -412,7 +411,7 @@ FOCEi/Laplace machinery already computes natively.
 ## Try it
 
 ```{r install2, eval=FALSE}
-pak::pak("nlmixr2/nlmixr2bayes")
+install.packages("nlmixr2bayes")
 ```
 
 If you have an nlmixr2 model you already trust, adding a handful of

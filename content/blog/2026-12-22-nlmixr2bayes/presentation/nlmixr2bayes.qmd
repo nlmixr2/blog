@@ -836,7 +836,7 @@ specialized Stan models.
 :::: columns
 ::: {.column width="52%"}
 ```r
-pak::pak("nlmixr2/nlmixr2bayes")
+install.packages("nlmixr2bayes")
 ```
 
 - Add `prior()` lines to `ini({})`
