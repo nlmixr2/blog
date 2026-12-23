@@ -108,14 +108,21 @@ Fitting is one call:
 
 ```{r nutsFit}
 fit := nlmixr2(one.cmt, theo_sd, est="nuts",
-               control=nutsControl(seed=42, chains=2, iter=1000))
+               control=nutsControl(seed=42))
 ```
 
 `est = "nuts"` names the *algorithm* -- Stan's No-U-Turn sampler --
 rather than the tool, the same way `"foce"` and `"focei"` name
 algorithms in the FOCEi family. (`est = "stan"` with its default
-control is the same thing.) The short two-chain run keeps this page
-quick to rebuild; the defaults are 4 chains of 2000.
+control is the same thing.) This uses the default run length, 4 chains
+of 2000 iterations. A shorter run is tempting for a model this small,
+but when I tried 2 chains of 1000, the chains had not always mixed by
+the end. Check the diagnostics before you trust a short run.
+
+```{r nutsPrintQuiet, include=FALSE}
+# the first print of a reloaded fit also prints notes about parsing comments
+invisible(capture.output(print(fit)))
+```
 
 ```{r nutsPrint}
 print(fit)
@@ -254,8 +261,8 @@ nlmixr2(one.cmt, theo_sd, adviControl(seed=42))  # same fit
 
 On the benchmark model above, ADVI finishes in about 30-40 seconds and
 Pathfinder in about 90 -- 3-10x faster than the corresponding NUTS run,
-and returning the same complete nlmixr2 fit. The population parameters
-line up:
+and returning the same complete nlmixr2 fit. Clearance and volume line
+up well. Absorption (`tka`) and the residual error move around more:
 
 ```{r compare}
 cbind(NUTS=fit$parFixedDf$Estimate,

@@ -10,11 +10,8 @@ tags: []
 
 
 <div style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;max-width:100%;">
-<iframe src="https://youtube.com/embed/4_Zhaz_nr18"
-        title="nlmixr2bayes: Stan, without rewriting your model"
-        style="position:absolute;top:0;left:0;width:100%;height:100%;border:0;"
-        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-        allowfullscreen></iframe>
+<iframe src="https://youtube.com/embed/4_Zhaz_nr18" title="nlmixr2bayes: Stan, without rewriting your model" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen>
+</iframe>
 </div>
 <p><a href="https://youtu.be/4_Zhaz_nr18">Watch on YouTube</a></p>
 <p>The <a href="https://blog.nlmixr2.org/blog/2026-12-14-priors/">last post</a> put
@@ -89,36 +86,39 @@ univariate priors on omegas are refused for now.</p></li>
 </ul>
 <p>Fitting is one call:</p>
 <pre class="r"><code>fit := nlmixr2(one.cmt, theo_sd, est=&quot;nuts&quot;,
-               control=nutsControl(seed=42, chains=2, iter=1000))</code></pre>
+               control=nutsControl(seed=42))</code></pre>
 <p><code>est = "nuts"</code> names the <em>algorithm</em> – Stan’s No-U-Turn sampler –
 rather than the tool, the same way <code>"foce"</code> and <code>"focei"</code> name
 algorithms in the FOCEi family. (<code>est = "stan"</code> with its default
-control is the same thing.) The short two-chain run keeps this page
-quick to rebuild; the defaults are 4 chains of 2000.</p>
+control is the same thing.) This uses the default run length, 4 chains
+of 2000 iterations. A shorter run is tempting for a model this small,
+but when I tried 2 chains of 1000, the chains had not always mixed by
+the end. Check the diagnostics before you trust a short run.</p>
 <pre class="r"><code>print(fit)</code></pre>
-<pre><code>## ── nlmixr² Stan (HMC) (2 chains x 500 draws; max Rhat 1.004; min ESS 358; Wald CI from posterior cov) ──
+<pre><code>## ── nlmixr² Stan (HMC) (4 chains x 1000 draws; max Rhat 1.003; min ESS 1111;
+## Wald CI from posterior cov) ──
 ## 
-##                                  OBJF      AIC      BIC Log-likelihood
-## FOCEi                       127.77345 384.3732 404.5528      -185.1866
-## WAIC (subject-level)         68.96340       NA       NA       -34.4817
-## LOO (leave-one-subject-out)  80.38441       NA       NA       -40.1922
+##                                  OBJF      AIC     BIC Log-likelihood
+## FOCEi                       119.04462 375.6444 395.824     -180.82220
+## WAIC (subject-level)         67.76199       NA      NA      -33.88100
+## LOO (leave-one-subject-out)  80.98796       NA      NA      -40.49398
 ##                             Condition#(Cov) Condition#(Cor)
-## FOCEi                              16.28524        1.462288
+## FOCEi                              18.29419        1.200039
 ## WAIC (subject-level)                     NA              NA
 ## LOO (leave-one-subject-out)              NA              NA
 ## 
 ## ── Time (sec $time): ──
 ## 
-##             setup   optimize covariance preprocess postprocess table compress
-## elapsed 0.2420826 3.9434e-05  7.845e-06      0.038       0.054 0.384     0.01
+##              setup   optimize covariance preprocess postprocess table compress
+## elapsed 0.08401317 4.2244e-05 1.5956e-05      0.037       0.014 0.898    0.006
 ## 
 ## ── Population Parameters ($parFixed or $parFixedDf): ──
 ## 
 ##         Est.     SE %RSE Back-transformed(95%CI) BSV(CV%) Shrink(SD)%
-## tka    0.468  0.215 46.0       1.60 (1.05, 2.43)     97.3       18.3 
-## tcl     1.01 0.0980 9.68       2.75 (2.27, 3.34)     32.9       19.7 
-## tv      3.45 0.0561 1.63       31.5 (28.2, 35.1)     17.1       26.4 
-## add.sd 0.707 0.0541 7.65    0.707 (0.601, 0.813)                     
+## tka    0.454  0.223 49.1       1.57 (1.02, 2.44)     90.9       15.1 
+## tcl     1.01 0.0971 9.63       2.74 (2.26, 3.31)     33.1       20.3 
+## tv      3.45 0.0550 1.59       31.6 (28.4, 35.2)     17.1       26.1 
+## add.sd 0.708 0.0521 7.36    0.708 (0.606, 0.810)                     
 ##  
 ##   Covariance Type ($covMethod): stan.posterior
 ##   Fixed parameter correlations in $cor
@@ -126,19 +126,19 @@ quick to rebuild; the defaults are 4 chains of 2000.</p>
 ##   Full BSV covariance ($omega) or correlation ($omegaR; diagonals=SDs) 
 ##   Distribution stats (mean/skewness/kurtosis/p-value) available in $shrink 
 ##   Information about run found ($runInfo):
-##    • Bulk Effective Samples Size (ESS) is too low, indicating posterior means and medians may be unreliable. Running the chains for more iterations may help. See https://mc-stan.org/misc/warnings.html#bulk-ess 
+##    • FOCEi objective excludes the ini() priors (posterior only) 
 ##   Censoring ($censInformation): No censoring
 ## 
 ## ── Fit Data (object is a modified tibble): ──
-## # A tibble: 132 × 18
-##   ID     TIME    DV  PRED    RES IPRED   IRES  IWRES eta.ka eta.cl   eta.v depot
-##   &lt;fct&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt;  &lt;dbl&gt; &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt;   &lt;dbl&gt; &lt;dbl&gt;
-## 1 1      0     0.74  0     0.74   0     0.74   1.05  0.0875 -0.491 -0.0768  320.
-## 2 1      0.25  2.84  3.31 -0.465  3.84 -1.00  -1.42  0.0875 -0.491 -0.0768  207.
-## 3 1      0.57  6.57  5.90  0.670  6.78 -0.208 -0.294 0.0875 -0.491 -0.0768  119.
+## # A tibble: 132 × 22
+##   ID     TIME    DV  PRED    RES   WRES IPRED   IRES  IWRES CPRED   CRES  CWRES
+##   &lt;fct&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt; &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt; &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt;
+## 1 1      0     0.74  0     0.74   1.04   0     0.74   1.04   0     0.74   1.04 
+## 2 1      0.25  2.84  3.25 -0.415 -0.185  3.85 -1.01  -1.43   3.21 -0.370 -0.144
+## 3 1      0.57  6.57  5.83  0.743  0.246  6.78 -0.214 -0.302  5.78  0.794  0.238
 ## # ℹ 129 more rows
-## # ℹ 6 more variables: central &lt;dbl&gt;, ka &lt;dbl&gt;, cl &lt;dbl&gt;, v &lt;dbl&gt;, tad &lt;dbl&gt;,
-## #   dosenum &lt;dbl&gt;</code></pre>
+## # ℹ 10 more variables: eta.ka &lt;dbl&gt;, eta.cl &lt;dbl&gt;, eta.v &lt;dbl&gt;, depot &lt;dbl&gt;,
+## #   central &lt;dbl&gt;, ka &lt;dbl&gt;, cl &lt;dbl&gt;, v &lt;dbl&gt;, tad &lt;dbl&gt;, dosenum &lt;int&gt;</code></pre>
 <p>What comes back is an ordinary <code>nlmixr2</code> fit object. The sampler
 diagnostics sit in the header, the posterior is summarized in the usual
 <code>$parFixed</code> table, and IPRED/CWRES/<code>plot(fit)</code> all work, because
@@ -292,25 +292,25 @@ way <code>foceControl()</code> implies <code>est="foce"</code>:</p>
 <pre class="r"><code>nlmixr2(one.cmt, theo_sd, adviControl(seed=42))  # same fit</code></pre>
 <p>On the benchmark model above, ADVI finishes in about 30-40 seconds and
 Pathfinder in about 90 – 3-10x faster than the corresponding NUTS run,
-and returning the same complete nlmixr2 fit. The population parameters
-line up:</p>
+and returning the same complete nlmixr2 fit. Clearance and volume line
+up well. Absorption (<code>tka</code>) and the residual error move around more:</p>
 <pre class="r"><code>cbind(NUTS=fit$parFixedDf$Estimate,
       ADVI=fitAdvi$parFixedDf$Estimate,
       Pathfinder=fitPf$parFixedDf$Estimate) |&gt;
   `rownames&lt;-`(rownames(fit$parFixedDf)) |&gt;
   round(3)</code></pre>
 <pre><code>##         NUTS  ADVI Pathfinder
-## tka    0.468 0.429      0.244
-## tcl    1.013 1.017      1.054
-## tv     3.450 3.438      3.415
-## add.sd 0.707 0.775      0.652</code></pre>
+## tka    0.454 0.449      0.245
+## tcl    1.008 1.012      1.054
+## tv     3.454 3.447      3.415
+## add.sd 0.708 0.866      0.652</code></pre>
 <p>But ADVI is an approximation, and it understates tails and posterior
 correlations. Instead of Rhat and ESS, those fits carry the Pareto
 <span class="math inline">\(\hat{k}\)</span> diagnostic of the importance ratios:</p>
 <pre class="r"><code>fitAdvi$stanDiagnostics$khat</code></pre>
-<pre><code>## [1] 1.180255</code></pre>
+<pre><code>## [1] 1.620262</code></pre>
 <pre class="r"><code>fitPf$stanDiagnostics$khat</code></pre>
-<pre><code>## [1] 2.15124</code></pre>
+<pre><code>## [1] 2.144018</code></pre>
 <p><span class="math inline">\(\hat{k} \le 0.7\)</span> means the approximation supports importance
 correction; above that you get a warning that says so. Hierarchical PK
 posteriors routinely exceed it. Treat ADVI and Pathfinder as the fast
@@ -323,35 +323,35 @@ itself. <code>$parFixed</code>’s confidence intervals are a Wald approximation
 built from the posterior covariance; for anything skewed – SDs, small
 omegas – use the exact quantiles:</p>
 <pre class="r"><code>fit$posteriorSummary</code></pre>
-<pre><code>##                   mean     se_mean         sd          2.5%          25%
-## tka         0.46755535 0.011371885 0.21526624   0.046822296   0.33077578
-## tcl         1.01271028 0.004645314 0.09798704   0.814052429   0.95625566
-## tv          3.44959302 0.002917740 0.05608841   3.340208112   3.41538751
-## add.sd      0.70723760 0.002330129 0.05411321   0.613760144   0.66974275
-## om.eta.ka   0.66661854 0.020665735 0.44674777   0.230032899   0.37191289
-## om.eta.cl   0.10273792 0.002780841 0.06310585   0.033895087   0.06146497
-## om.eta.v    0.02893302 0.001116761 0.02270939   0.006109435   0.01465171
-## lp__      -39.23732111 0.595030189 7.04990327 -54.369500592 -43.86352049
-##                    50%          75%        97.5%    n_eff     Rhat
-## tka         0.46633685   0.59306071   0.91142706 358.3331 1.004070
-## tcl         1.01175880   1.07267449   1.20030746 444.9459 0.998386
-## tv          3.45012424   3.48572436   3.56093429 369.5329 1.003385
-## add.sd      0.70139576   0.73924397   0.82928136 539.3203 1.001971
-## om.eta.ka   0.55613891   0.80097950   1.74344559 467.3294 1.004343
-## om.eta.cl   0.08758986   0.12443685   0.25139048 514.9760 1.002089
-## om.eta.v    0.02297003   0.03690039   0.07805458 413.5139 1.000431
-## lp__      -38.89683261 -34.06871379 -26.70285936 140.3745 1.015538</code></pre>
+<pre><code>##                   mean      se_mean         sd          2.5%          25%
+## tka         0.45373118 0.0066800656 0.22270760   0.006064834   0.31424711
+## tcl         1.00771053 0.0024081776 0.09706992   0.819961130   0.94573539
+## tv          3.45378331 0.0012477799 0.05497349   3.346336577   3.41900184
+## add.sd      0.70828185 0.0009308004 0.05213533   0.617621625   0.67065852
+## om.eta.ka   0.60256993 0.0101903535 0.37192702   0.208768346   0.36247992
+## om.eta.cl   0.10381276 0.0014692967 0.06268355   0.033083352   0.06257270
+## om.eta.v    0.02879984 0.0004307160 0.02118650   0.006422905   0.01540006
+## lp__      -39.26226764 0.2203726332 6.55616841 -53.158542637 -43.41991018
+##                    50%          75%        97.5%     n_eff      Rhat
+## tka         0.44987435   0.59188110   0.89880100 1111.4979 1.0004347
+## tcl         1.00691281   1.06947663   1.20744768 1624.7717 1.0004798
+## tv          3.45351491   3.48807357   3.56678410 1941.0230 1.0033202
+## add.sd      0.70534130   0.74133252   0.81932136 3137.2639 0.9995141
+## om.eta.ka   0.50434442   0.72336573   1.62301748 1332.1004 1.0026877
+## om.eta.cl   0.08791687   0.12619665   0.27206367 1820.0702 1.0016855
+## om.eta.v    0.02397407   0.03619467   0.07914819 2419.5609 1.0011187
+## lp__      -38.86308965 -34.82873492 -27.05843825  885.0848 1.0005063</code></pre>
 <p>The <code>om.&lt;eta&gt;</code> rows are omega variances on the natural scale and
 <code>cov.&lt;eta1&gt;.&lt;eta2&gt;</code> rows carry the covariances, so you can find what
 you are looking for without counting rows.</p>
 <p><code>$objDf</code> grows two Bayesian rows next to the frequentist one:</p>
 <pre class="r"><code>fit$objDf</code></pre>
-<pre><code>##                                  OBJF      AIC      BIC Log-likelihood
-## FOCEi                       127.77345 384.3732 404.5528      -185.1866
-## WAIC (subject-level)         68.96340       NA       NA       -34.4817
-## LOO (leave-one-subject-out)  80.38441       NA       NA       -40.1922
+<pre><code>##                                  OBJF      AIC     BIC Log-likelihood
+## FOCEi                       119.04462 375.6444 395.824     -180.82220
+## WAIC (subject-level)         67.76199       NA      NA      -33.88100
+## LOO (leave-one-subject-out)  80.98796       NA      NA      -40.49398
 ##                             Condition#(Cov) Condition#(Cor)
-## FOCEi                              16.28524        1.462288
+## FOCEi                              18.29419        1.200039
 ## WAIC (subject-level)                     NA              NA
 ## LOO (leave-one-subject-out)              NA              NA</code></pre>
 <p>The FOCEi row is a plug-in objective evaluated at the posterior point
@@ -383,10 +383,10 @@ compiling anything if you just want to read it.</p>
 ## [1] 0
 ## 
 ## $maxRhat
-## [1] 1.00407
+## [1] 1.00332
 ## 
 ## $minEss
-## [1] 358.3331
+## [1] 1111.498
 ## 
 ## $khat
 ## [1] NA
