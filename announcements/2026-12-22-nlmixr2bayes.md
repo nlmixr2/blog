@@ -1,7 +1,7 @@
 # Announcement: nlmixr2bayes
 
 Post: https://blog.nlmixr2.org/blog/2026-12-22-nlmixr2bayes/
-Video: https://youtu.be/4_Zhaz_nr18
+Video: https://youtu.be/GnUFBBxRVA8
 Previous post (priors): https://blog.nlmixr2.org/blog/2026-12-14-priors/
 Previous video (priors): https://youtu.be/xdn_SQHSrZc
 
@@ -63,7 +63,7 @@ usually centered on your omega in a FOCEi fit. Stan reads that omega as a
 scale matrix instead, so the same line is a different prior.
 
 - Post: https://blog.nlmixr2.org/blog/2026-12-22-nlmixr2bayes/
-- Video: https://youtu.be/4_Zhaz_nr18
+- Video: https://youtu.be/GnUFBBxRVA8
 
 Thank you to Lukas Widmer, who wrote the prototype Stan integration this
 grew from. This is a first release, so bug reports and feature requests
@@ -94,6 +94,6 @@ Thank you to Lukas Widmer, who wrote the prototype Stan integration.
 install.packages("nlmixr2bayes")
 
 Post: https://blog.nlmixr2.org/blog/2026-12-22-nlmixr2bayes/
-Narrated video: https://youtu.be/4_Zhaz_nr18
+Narrated video: https://youtu.be/GnUFBBxRVA8
 
 #pharmacometrics #nlmixr2 #rstats #stan #bayesian
